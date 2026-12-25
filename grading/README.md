@@ -39,6 +39,9 @@ show these to the agents or the grader. The source case is in the corpus and is 
 necessarily the best one. Write each sentence in different words from the opinion, so that searching for its exact words
 does not lead straight to the source. `other_cases` lists cases that also look citable for the sentence. It is not complete.
 
+`candidates.py` lists raw material for more sentences: a random sample of points for which a judge in the corpus cited
+another case in it that few opinions cite. It never uses a search index, so the choice favors neither search strategy.
+
 ## Testing
 
     grading/test.py
