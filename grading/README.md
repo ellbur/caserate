@@ -79,7 +79,9 @@ were plainly false.
 
 Haiku 5.5 graded the 31 pairs of different cases that Opus had graded, twice each, at about $0.006 a pair against $0.18.
 Where Opus picked a winner, Haiku picked the same one in 38 of 54 gradings, the other one in 8, and called 8 ties. On the
-marginal pairs alone it was 10, 5 and 5 of 20. Use Opus (`--model claude-opus-5-6`) to check a close result.
+marginal pairs alone (five sentences) it was 10, 5 and 5 of 20. There Sonnet 5.6 at medium effort got 13, 4 and 3 of 20
+for $0.11 a pair, and Opus graded again got 9, 0 and 1 of 10 for $0.22. Haiku is fine for trying things out. Use Opus
+(`--model claude-opus-5-6`, or `--grader` in `experiment.py`) for results that matter.
 
 ## Testing
 
