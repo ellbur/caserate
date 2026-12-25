@@ -1,0 +1,41 @@
+# Grader
+
+Compares two agents' answers to the same proposition and says which citation is better. The grader is Claude Opus 5.6.
+
+    grading/grade.py runs/keyword-run runs/embeddings-run --out grade.json
+    grading/grade.py a/answer.json b/answer.json --proposition 'Testimony that ...'
+
+It takes run folders or `result.json` files from the agent runner, or `answer.json` files from `submit-answer`. It
+needs [uv](https://docs.astral.sh/uv/), and an Anthropic API key in `ANTHROPIC_API_KEY` or `~/.keys/anthropic.txt`.
+
+## How it decides
+
+- The model reads the pair twice, with the order of the citations and the cases swapped. An agent wins if both
+  readings prefer it. **If they disagree, the result is a tie**, and both readings are kept.
+- Each request contains the full text of both cited cases, as `get-case` prints it.
+- For each citation the model copies the passage that matters most. The script checks that the passage is really in
+  the case (`passage_found`), and prints a warning if not. This does not change the result.
+- The model is not told which strategy produced which answer, or that there are strategies.
+- If only one agent submitted an answer, that agent wins. If both submitted the same one, it is a tie. Neither uses the model.
+- If either reading fails, nothing is recorded. There is no fallback to another model.
+
+`winner` in the output is `a`, `b` or `tie`, and `decided_by` says why.
+
+## Criteria
+
+Each file in `criteria/` is one grading criterion, for one use case. The grader and the agents are given the same file,
+word for word: pass it to the agent runner as `--grading-prompt`. The grader then uses the criterion recorded in the
+runs, and refuses to compare two runs that were shown different ones.
+
+`following-citation.md` is a placeholder until the real criteria are written.
+
+## Propositions
+
+`propositions.jsonl` has one test sentence per line. `source_case` and `source_pages` say where it came from. Do not
+show these to the agents or the grader. The source case is in the corpus and is a valid answer, though not
+necessarily the best one. Write each sentence in different words from the opinion, so that searching for its exact words
+does not lead straight to the source.
+
+## Testing
+
+    grading/test.py

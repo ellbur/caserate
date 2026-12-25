@@ -1,0 +1,93 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["anthropic==2.25.0"]
+# ///
+"""Runs the grader with a stand-in for the model, so it costs nothing.
+
+    grading/test.py
+"""
+import contextlib, json, sys, types, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import grade as g
+
+SANTANA = {"case_id": "mass-465-0270-01", "citation": "Commonwealth v. Santana, 465 Mass. 270, 283 (2013)", "parenthetical": "x"}
+GONZALEZ = {"case_id": "mass-469-0410-01", "citation": "Commonwealth v. Gonzalez, 469 Mass. 410, 418 (2014)", "parenthetical": None}
+ARGS = types.SimpleNamespace(model="m", effort="high")
+FOUND = "it should not have been admitted. See Commonwealth v. Beneche"
+
+
+class Client:
+    """Answers each request with choose(prompt), which returns 1 or 2, or a stop reason."""
+    def __init__(self, choose):
+        self.choose, self.prompts, self.messages = choose, [], self
+
+    def stream(self, messages, **_):
+        self.prompts.append(prompt := messages[0]["content"])
+        choice = self.choose(prompt)
+        side = {"passage": FOUND, "assessment": ""}
+        text = json.dumps({"citation_1": side, "citation_2": side, "reason": "", "better": choice})
+        reply = types.SimpleNamespace(
+            stop_reason="end_turn" if choice in (1, 2) else choice, model="m",
+            content=[types.SimpleNamespace(type="text", text=text)], usage=types.SimpleNamespace(**dict.fromkeys(g.PRICE, 1)))
+        return contextlib.nullcontext(types.SimpleNamespace(get_final_message=lambda: reply))
+
+
+def play(choose, a=SANTANA, b=GONZALEZ):
+    client = Client(choose)
+    return g.grade(client, ARGS, "CRITERION", "PROPOSITION", [{"answer": a}, {"answer": b}]), client.prompts
+
+
+class Test(unittest.TestCase):
+    def test_same_agent_preferred_in_both_orders(self):
+        for name, side in ("Santana", "a"), ("Gonzalez", "b"):
+            result, prompts = play(lambda p: 1 if name in p.split('<citation number="1"')[1].split("</citation>")[0] else 2)
+            self.assertEqual((result["winner"], result["decided_by"]), (side, "both readings"))
+            self.assertEqual([r["first"] for r in result["readings"]], ["a", "b"])
+            self.assertEqual(len(prompts), 2)
+
+    def test_position_preferred_is_a_tie(self):
+        for position in 1, 2:
+            result, _ = play(lambda p: position)
+            self.assertEqual((result["winner"], result["decided_by"]), ("tie", "readings disagree"))
+
+    def test_prompt_holds_both_cases_in_full_and_swaps(self):
+        _, prompts = play(lambda p: 1)
+        for p in prompts:
+            for text in "CRITERION", "PROPOSITION", *(g.case_text(x["case_id"]).strip() for x in (SANTANA, GONZALEZ)):
+                self.assertIn(text, p)
+        starts = sorted(p.index('<case id="mass-465-0270-01">') == 0 for p in prompts)
+        self.assertEqual(starts, [False, True])
+
+    def test_one_case_cited_twice_is_sent_once(self):
+        _, prompts = play(lambda p: 1, b={**SANTANA, "citation": "Commonwealth v. Santana, 465 Mass. 270, 282 (2013)"})
+        self.assertEqual([p.count("<case id=") for p in prompts], [1, 1])
+
+    def test_no_model_call_needed(self):
+        for a, b, winner in (SANTANA, None, "a"), (None, SANTANA, "b"), (None, None, "tie"), (SANTANA, dict(SANTANA), "tie"):
+            result, prompts = play(lambda p: 1, a, b)
+            self.assertEqual((result["winner"], prompts), (winner, []))
+
+    def test_no_verdict(self):
+        with self.assertRaises(g.GradingError):
+            play(lambda p: "refusal")
+        with self.assertRaises(g.GradingError):
+            play(lambda p: "schema_enforcement_failed")
+
+    def test_quotations(self):
+        text = g.case_text("mass-465-0270-01")
+        result, _ = play(lambda p: 1)
+        self.assertTrue(result["readings"][0]["a"]["passage_found"])
+        self.assertFalse(result["readings"][0]["b"]["passage_found"])
+        self.assertTrue(g.quoted('See Commonwealth v. DePace, 433 Mass. 379, 384 (2001) . . . "it should not have been admitted."', text))
+        self.assertFalse(g.quoted("it should have been admitted", text))
+
+    def test_propositions_name_real_cases(self):
+        for line in (g.HERE / "propositions.jsonl").read_text().splitlines():
+            self.assertTrue(g.case_text(json.loads(line)["source_case"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
