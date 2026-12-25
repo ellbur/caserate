@@ -91,6 +91,12 @@ class Test(unittest.TestCase):
             for case in [p["source_case"], p.get("cited_in"), *p.get("other_cases", [])]:
                 self.assertTrue(case is None or (g.HERE.parent / f"corpus/mass/text/{case}.txt").exists(), case)
 
+    def test_marginal_propositions_name_real_cases(self):
+        for line in (g.HERE / "propositions-marginal.jsonl").read_text().splitlines():
+            p = json.loads(line)
+            self.assertTrue(p.get("decided_elsewhere")
+                            or (g.HERE.parent / f"corpus/mass/text/{p['left_open_in']}.txt").exists(), p["id"])
+
 
 if __name__ == "__main__":
     unittest.main()

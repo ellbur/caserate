@@ -52,6 +52,19 @@ opinion that cited it. Candidates were read in the order of the list. These were
 The rest were reworded in plain language, avoiding phrases of five or more words from either opinion except for names
 of crimes. Nobody checked how hard they are to find, since that would have meant using an index.
 
+### Marginally supported sentences
+
+`propositions-marginal.jsonl` is a draft of 20 sentences that the corpus should support only in part, so that the search
+is for the closest authority. It has no reference answers. It has not been run. Two sources, neither using an index:
+
+- `left_open_in`: Massachusetts opinions from 2008 on that say the question has not been decided, listed by pattern and
+  shuffled. The sentence takes one side of the question. Some opinions that cite each one were checked for a later answer.
+- `decided_elsewhere`: courts in other states deciding a question of first impression there, from a sample of volumes of
+  the Caselaw Access Project. Whether Massachusetts has decided the point was not checked.
+
+`criteria/closest-authority.md` is a draft criterion for them. It prefers the closest authority and counts it against a
+citation if it overstates the support.
+
 ## Testing
 
     grading/test.py
