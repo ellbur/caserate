@@ -1,6 +1,6 @@
 # Grader
 
-Compares two agents' answers to the same proposition and says which citation is better. The grader is Claude Opus 5.6.
+Compares two agents' answers to the same proposition and says which citation is better. The grader is Claude Haiku 5.5, unless `--model` says otherwise.
 
     grading/grade.py runs/keyword-run runs/embeddings-run --out grade.json
     grading/grade.py a/answer.json b/answer.json --proposition 'Testimony that ...'
@@ -55,7 +55,7 @@ of crimes. Nobody checked how hard they are to find, since that would have meant
 ### Marginally supported sentences
 
 `propositions-marginal.jsonl` is a draft of 20 sentences that the corpus should support only in part, so that the search
-is for the closest authority. It has no reference answers. It has not been run. Two sources, neither using an index:
+is for the closest authority. It has no reference answers. Two sources, neither using an index:
 
 - `left_open_in`: Massachusetts opinions from 2008 on that say the question has not been decided, listed by pattern and
   shuffled. The sentence takes one side of the question. Some opinions that cite each one were checked for a later answer.
@@ -64,6 +64,22 @@ is for the closest authority. It has no reference answers. It has not been run. 
 
 `criteria/closest-authority.md` is a draft criterion for them. It prefers the closest authority and counts it against a
 citation if it overstates the support.
+
+`make_marginal.py` writes more of them from the points `candidates.py` samples. Each point gives two sentences:
+
+- `special_case`: the point applied to a specific situation the corpus may not have
+- `stretch`: the point pushed a little further than the case goes
+
+`propositions-made.jsonl` is its output for 15 points. `method` says which kind a sentence is, and `experiment.py` splits
+its counts by it. `point_case` is the case that was cited for the original point. It uses Sonnet 5.6, at under a cent a
+sentence; Haiku 5.5's sentences were a tenth of the price but often referred to something the reader cannot see, or
+were plainly false.
+
+## How far to trust the cheap grader
+
+Haiku 5.5 graded the 31 pairs of different cases that Opus had graded, twice each, at about $0.006 a pair against $0.18.
+Where Opus picked a winner, Haiku picked the same one in 38 of 54 gradings, the other one in 8, and called 8 ties. On the
+marginal pairs alone it was 10, 5 and 5 of 20. Use Opus (`--model claude-opus-5-6`) to check a close result.
 
 ## Testing
 

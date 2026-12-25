@@ -26,7 +26,7 @@ def play(turns, limit=100_000, extra=()):
             commands = [commands] if isinstance(commands, str) else commands or []
             usage = {"input_tokens": used, "output_tokens": 0, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
             events = [{"type": "message_start", "message": {
-                "id": f"msg_{len(requests)}", "type": "message", "role": "assistant", "model": "claude-sonnet-5-6",
+                "id": f"msg_{len(requests)}", "type": "message", "role": "assistant", "model": "claude-haiku-5-5",
                 "content": [], "stop_reason": None, "stop_sequence": None, "usage": usage}}]
             blocks = [({"type": "tool_use", "id": f"toolu_{len(requests)}_{i}", "name": "bash", "input": {}},
                        {"type": "input_json_delta", "partial_json": json.dumps({"command": c})})
@@ -90,7 +90,7 @@ class Test(unittest.TestCase):
         for part in ("THE PROPOSITION", "GRADING PROMPT with {limit} braces", "100,000 tokens", "NEAR(a b, 10)"):
             self.assertIn(part, first)
         self.assertEqual([t["name"] for t in r["requests"][0]["tools"]], ["bash", "__pi_deferred_placeholder__"])
-        self.assertEqual(r["requests"][0]["model"], "claude-sonnet-5-6")
+        self.assertEqual(r["requests"][0]["model"], "claude-haiku-5-5")
 
     def test_sandbox(self):
         home = Path.home()

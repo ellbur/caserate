@@ -31,7 +31,7 @@ class Client:
         text = json.dumps({"citation_1": side, "citation_2": side, "reason": "", "better": choice})
         reply = types.SimpleNamespace(
             stop_reason="end_turn" if choice in (1, 2) else choice, model="m",
-            content=[types.SimpleNamespace(type="text", text=text)], usage=types.SimpleNamespace(**dict.fromkeys(g.PRICE, 1)))
+            content=[types.SimpleNamespace(type="text", text=text)], usage=types.SimpleNamespace(**dict.fromkeys(g.TOKENS, 1)))
         return contextlib.nullcontext(types.SimpleNamespace(get_final_message=lambda: reply))
 
 
@@ -76,6 +76,11 @@ class Test(unittest.TestCase):
             play(lambda p: "refusal")
         with self.assertRaises(g.GradingError):
             play(lambda p: "schema_enforcement_failed")
+
+    def test_cost(self):
+        self.assertAlmostEqual(g.cost("claude-haiku-5-5", dict(zip(g.TOKENS, (1e5, 0, 0, 1e4)))), .015)
+        self.assertAlmostEqual(g.cost("claude-haiku-5-5", dict(zip(g.TOKENS, (1e5, 0, 1, 1e4)))), .07500005)
+        self.assertIsNone(g.cost("another-model", dict.fromkeys(g.TOKENS, 1)))
 
     def test_quotations(self):
         text = g.case_text("mass-465-0270-01")

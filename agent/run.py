@@ -12,6 +12,8 @@ REPO = HERE.parent
 TOOLS = REPO / "tools"
 STRATEGIES = json.loads((HERE / "strategies.json").read_text())
 CRITERION = REPO / "grading/criteria/following-citation.md"  # the grader's default too
+KEYS = {"anthropic": ("ANTHROPIC_API_KEY", Path.home() / ".keys/anthropic.txt"),
+        "hf": ("HF_TOKEN", Path.home() / ".keys/huggingface.txt")}
 PI = HERE / "node_modules/.bin/pi"
 SYSTEM = "You are a legal researcher. You work by running shell commands with the bash tool."
 COMMAND_TIMEOUT = 120
@@ -125,12 +127,17 @@ def run(args, out):
             return None
         env = {"PATH": os.environ["PATH"], "HOME": str(box / "pi"), "TMPDIR": f"{box}/tmp", "LANG": "C.UTF-8",
                "PI_CODING_AGENT_DIR": str(box / "pi"), "PI_OFFLINE": "1",
-               "ANTHROPIC_API_KEY": os.environ.get("ANTHROPIC_API_KEY") or args.key_file.read_text().strip(),
                "CASERATE_RUN": json.dumps({"limit": args.context_limit, "sandbox": sandbox(box),
                                            "answer": str(answer), "status": str(status)})}
+        provider = "hf" if args.model.startswith("hf/") else "anthropic"
+        variable, key_file = KEYS[provider]
+        env[variable] = os.environ.get(variable) or (args.key_file or key_file).read_text().strip()
+        models = json.loads((HERE / "models.json").read_text())
         if args.base_url:
-            (box / "pi/models.json").write_text(json.dumps({"providers": {"anthropic": {"baseUrl": args.base_url}}}))
-        cmd = [PI, "--mode", "json", "--session-dir", box / "sessions", "--model", f"anthropic/{args.model}", "--thinking", args.thinking,
+            models["providers"].setdefault(provider, {})["baseUrl"] = args.base_url
+        (box / "pi/models.json").write_text(json.dumps(models))
+        model = args.model if provider == "hf" else f"anthropic/{args.model}"
+        cmd = [PI, "--mode", "json", "--session-dir", box / "sessions", "--model", model, "--thinking", args.thinking,
                "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-mcp",
                "--extension", HERE / "extension.ts", "--tools", "bash", "--system-prompt", SYSTEM]
         began, late = time.time(), threading.Event()
@@ -173,7 +180,7 @@ def run(args, out):
             "model": args.model, "thinking": args.thinking, "context_limit": args.context_limit,
             "max_cases": args.max_cases, "answer": json.loads(answer.read_text()) if answer.exists() else None,
             "ended": ended, "error": error, "context_used": state.get("context_used"), "turns": turns,
-            "cases_opened": sorted(broker.opened), "tokens": tokens, "cost_usd": round(cost, 4),
+            "cases_opened": sorted(broker.opened), "tokens": tokens, "cost_usd": round(cost, 5),
             "seconds": round(time.time() - began, 1)}
         (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         status.unlink(missing_ok=True)
@@ -193,12 +200,13 @@ def main():
                     help="criterion shown to the agent word for word (default grading/criteria/following-citation.md)")
     ap.add_argument("--context-limit", type=int, default=100_000, metavar="TOKENS", help="default 100000")
     ap.add_argument("--max-cases", type=int, default=50, help="different cases get-case will open (default 50)")
-    ap.add_argument("--model", default="claude-sonnet-5-6")
+    ap.add_argument("--model", default="claude-haiku-5-5", 
+                    help="a Claude model, or hf/ and an ID from agent/models.json (default claude-haiku-5-5)")
     ap.add_argument("--thinking", default="medium", help="low, medium (default), high, xhigh or max")
     ap.add_argument("--timeout", type=float, default=30, metavar="MINUTES", help="stop a run that hangs (default 30)")
     ap.add_argument("--out", type=Path, help="folder to create for the results (default runs/<time>-<strategy>)")
-    ap.add_argument("--key-file", type=Path, default=Path.home() / ".keys/anthropic.txt",
-                    help="Anthropic API key, unless ANTHROPIC_API_KEY is set (default ~/.keys/anthropic.txt)")
+    ap.add_argument("--key-file", type=Path,
+                    help="API key, unless ANTHROPIC_API_KEY or HF_TOKEN is set (default ~/.keys/anthropic.txt or huggingface.txt)")
     ap.add_argument("--dry-run", action="store_true", help="print the agent's prompt and stop")
     ap.add_argument("--base-url", help=argparse.SUPPRESS)  # for the tests' stand-in API
     args = ap.parse_args()

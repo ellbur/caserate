@@ -63,6 +63,19 @@ def candidates(corpus, most, used):
                     break
 
 
+def sample(corpus, most, seed):
+    """The candidates in random order, using each opinion once, on either side, and how many qualify."""
+    used = {json.loads(line).get("source_case") for line in (HERE / "propositions.jsonl").read_text().splitlines()}
+    found = sorted(candidates(corpus, most, used), key=lambda c: (c["source"], c["to"], c["page"], c["before"]))
+    random.Random(seed).shuffle(found)
+    seen, chosen = set(), []
+    for c in found:
+        if c["source"] not in seen and c["to"] not in seen:
+            seen |= {c["source"], c["to"]}
+            chosen.append(c)
+    return chosen, len(found)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--corpus", type=Path, default=CORPUS)
@@ -70,20 +83,11 @@ def main():
     ap.add_argument("--most", type=int, default=3, help="most opinions in the corpus that may cite the case (default 3)")
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
-    used = {json.loads(line).get("source_case") for line in (HERE / "propositions.jsonl").read_text().splitlines()}
-    found = sorted(candidates(args.corpus, args.most, used), key=lambda c: (c["source"], c["to"], c["page"], c["before"]))
-    random.Random(args.seed).shuffle(found)
-    seen, n = set(), 0
-    for c in found:
-        if n == args.count:
-            break
-        if c["source"] in seen or c["to"] in seen:  # each opinion is used once, on either side
-            continue
-        seen |= {c["source"], c["to"]}
-        n += 1
+    chosen, qualify = sample(args.corpus, args.most, args.seed)
+    for n, c in enumerate(chosen[:args.count], 1):
         print(f"## {n}. {c['to']} at {c['page']} ({c['to_name']}), cited by {c['cited_by']}\n"
               f"In {c['source']} ({c['source_name']}):\n\n{c['before']}>>>{c['after']}\n")
-    print(f"{n} shown, from {len(found)} that qualify.")
+    print(f"{min(args.count, len(chosen))} shown, from {qualify} that qualify.")
 
 
 if __name__ == "__main__":

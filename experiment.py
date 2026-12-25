@@ -33,12 +33,12 @@ def run_agent(folder, sentence, strategy, options):
                                               else f"no answer. {p.stderr[-300:]}"), flush=True)
 
 
-def grade(folder, sentence, a, b):
+def grade(folder, sentence, a, b, grader):
     here = folder / sentence["id"]
     out = here / f"grade-{a}-{b}.json"
     if out.exists():
         return
-    p = subprocess.run([REPO / "grading/grade.py", here / a, here / b, "--out", out], capture_output=True, text=True)
+    p = subprocess.run([REPO / "grading/grade.py", here / a, here / b, "--out", out, "--model", grader], capture_output=True, text=True)
     result = read(out)
     print(f"{sentence['id']} {a} v. {b}: " + ({"a": a, "b": b}.get(result["winner"], "tie") if result
                                               else f"not graded. {p.stderr[-300:]}"), flush=True)
@@ -65,12 +65,16 @@ def summary(folder, sentences):
                 grading += g["cost_usd"] or 0
                 print(f"  {a} v. {b}: {({'a': a, 'b': b}.get(g['winner'], 'tie'))} ({g['decided_by']})")
     print("\nPairs (first wins, second wins, ties)")
+    methods = sorted({x["method"] for x in sentences if "method" in x})
     for (a, b), (x, y, t) in pairs.items():
         print(f"  {a} v. {b}: {x}, {y}, {t}")
+        for m in methods:
+            won = [g["winner"] for x in sentences if x.get("method") == m and (g := read(folder / x["id"] / f"grade-{a}-{b}.json"))]
+            print(f"    {m}: {won.count('a')}, {won.count('b')}, {len(won) - won.count('a') - won.count('b')}")
     print("\nAverages per run")
     for s, (n, cost, context, seconds) in totals.items():
         if n:
-            print(f"  {s:<11} {wins[s]} wins, ${cost / n:.2f}, {context / n:,.0f} tokens of context, {seconds / n:.0f} s ({n} runs)")
+            print(f"  {s:<11} {wins[s]} wins, ${cost / n:.4f}, {context / n:,.0f} tokens of context, {seconds / n:.0f} s ({n} runs)")
     print(f"\nCost: agents ${sum(t[1] for t in totals.values()):.2f}, grading ${grading:.2f}")
 
 
@@ -84,6 +88,7 @@ def main():
                     help="test sentences (default grading/propositions.jsonl)")
     ap.add_argument("--only", nargs="+", metavar="ID", help="IDs of the sentences to run (default all in the file)")
     ap.add_argument("--jobs", type=int, default=10, help="how many runs or gradings at once (default 10)")
+    ap.add_argument("--grader", default="claude-haiku-5-5", metavar="MODEL", help="model that grades (default claude-haiku-5-5)")
     ap.add_argument("--summary", action="store_true", help="only print the summary of what is there")
     args = ap.parse_args(argv)
     sentences = [json.loads(line) for line in args.sentences.read_text().splitlines()]
@@ -95,7 +100,7 @@ def main():
     if not args.summary:
         with ThreadPoolExecutor(args.jobs) as pool:
             list(pool.map(lambda job: run_agent(folder, *job, options), [(x, s) for x in sentences for s in STRATEGIES]))
-            list(pool.map(lambda job: grade(folder, *job), [
+            list(pool.map(lambda job: grade(folder, *job, args.grader), [
                 (x, a, b) for x in sentences for a, b in combinations(STRATEGIES, 2)
                 if all((r := read(folder / x["id"] / s / "result.json")) and r["ended"] not in ("error", "timeout") for s in (a, b))]))
     summary(folder, sentences)

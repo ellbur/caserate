@@ -8,6 +8,9 @@ it submits. It needs Linux with `bwrap`, and an Anthropic key in `~/.keys/anthro
 
 Add `--dry-run` to see the prompt without spending anything, and `--help` for the model, thinking level and limits.
 
+The default model is Claude Haiku 5.5. `--model` takes any Anthropic model ID, or `hf/` and an ID listed in `models.json` for
+a model on Hugging Face (key in `HF_TOKEN` or `~/.keys/huggingface.txt`).
+
 The agent is shown the [grader](../grading)'s own criterion file, word for word. `--grading-prompt` picks another one from
 `grading/criteria/`. The text is recorded in `result.json`, which is where the grader reads it from.
 
@@ -15,6 +18,7 @@ The agent is shown the [grader](../grading)'s own criterion file, word for word.
 |---|---|
 | `prompt.md` | What the agent is told: the goal, the grading prompt, its commands (from their `--help`) and its limit |
 | `strategies.json` | Which search commands in [`tools/`](../tools) each strategy gets |
+| `models.json` | Hugging Face models that `--model hf/ID` can use, with their prices |
 | `extension.ts` | Pi extension that sandboxes the shell, reports remaining context and enforces the limit |
 | `client.py` | What a command is inside the sandbox: it asks `run.py` to run the real one outside |
 

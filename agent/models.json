@@ -1,0 +1,27 @@
+{
+  "providers": {
+    "hf": {
+      "baseUrl": "https://router.huggingface.co/v1",
+      "apiKey": "$HF_TOKEN",
+      "api": "openai-completions",
+      "models": [
+        {
+          "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214:together",
+          "reasoning": true,
+          "contextWindow": 1000000,
+          "maxTokens": 64000,
+          "cost": {"input": 0.06, "output": 0.24, "cacheRead": 0.0012, "cacheWrite": 0.06},
+          "compat": {"supportsDeveloperRole": false}
+        },
+        {
+          "id": "Qwen/Qwen4-35B-A3B:coreweave",
+          "reasoning": true,
+          "contextWindow": 1000000,
+          "maxTokens": 64000,
+          "cost": {"input": 0.06, "output": 0.36, "cacheRead": 0.003, "cacheWrite": 0.06},
+          "compat": {"supportsDeveloperRole": false}
+        }
+      ]
+    }
+  }
+}

@@ -21,7 +21,12 @@ import anthropic
 HERE = Path(__file__).resolve().parent
 GET_CASE = HERE.parent / "tools/get-case"
 CRITERION = HERE / "criteria/following-citation.md"
-PRICE = {"input_tokens": 4, "cache_creation_input_tokens": 5, "cache_read_input_tokens": .2, "output_tokens": 20}  # $ per million, Opus 5.6
+MODEL = "claude-haiku-5-5"
+TOKENS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+PRICES = {  # $ per million of each of TOKENS, by the longest prompt they apply to
+    "claude-haiku-5-5": [(100_000, (.1, .125, .01, .5)), (1e9, (.5, .625, .05, 2.5))],
+    "claude-sonnet-5-6": [(1e9, (2, 2.5, .1, 10))],
+    "claude-opus-5-6": [(1e9, (4, 5, .2, 20))]}
 ATTEMPTS = 3  # for a reply that does not fit the schema; the SDK retries network errors itself
 
 SYSTEM = """\
@@ -86,18 +91,26 @@ def quoted(passage, text):
     return bool(parts) and all(p in plain(text) for p in parts)
 
 
+def cost(model, usage):
+    """In dollars, or None for a model whose price is not listed."""
+    for longest, prices in PRICES.get(model, []):
+        if sum(usage[k] for k in TOKENS[:3]) <= longest:
+            return sum(usage[k] * price for k, price in zip(TOKENS, prices)) / 1e6
+
+
 def ask(client, args, prompt):
-    usage = dict.fromkeys(PRICE, 0)
+    spent, dollars = dict.fromkeys(TOKENS, 0), 0
     for _ in range(ATTEMPTS):
         # No fallback model: every grade has to come from the same grader.
         with client.messages.stream(
                 model=args.model, max_tokens=64000, system=SYSTEM, messages=[{"role": "user", "content": prompt}],
                 output_config={"effort": args.effort, "format": {"type": "json_schema", "schema": SCHEMA}}) as stream:
             reply = stream.get_final_message()
-        for k in usage:
-            usage[k] += getattr(reply.usage, k) or 0
+        usage = {k: getattr(reply.usage, k) or 0 for k in TOKENS}
+        spent = {k: spent[k] + usage[k] for k in TOKENS}
+        dollars = None if (c := cost(args.model, usage)) is None else dollars + c
         if reply.stop_reason == "end_turn":
-            return json.loads(next(b.text for b in reversed(reply.content) if b.type == "text")), usage, reply.model
+            return json.loads(next(b.text for b in reversed(reply.content) if b.type == "text")), spent, dollars, reply.model
         if reply.stop_reason != "schema_enforcement_failed":
             break
     raise GradingError(f"The grader gave no verdict: {reply.stop_reason}")
@@ -106,13 +119,13 @@ def ask(client, args, prompt):
 def read(client, args, criterion, proposition, contestants, texts, order):
     """One reading of the two answers, in the given order."""
     answers = [contestants[i]["answer"] for i in order]
-    verdict, usage, model = ask(client, args, build_prompt(criterion, proposition, answers, texts))
+    verdict, usage, dollars, model = ask(client, args, build_prompt(criterion, proposition, answers, texts))
     sides = {}
     for n, i in enumerate(order, 1):
         side = verdict[f"citation_{n}"]
         sides["ab"[i]] = {**side, "passage_found": quoted(side["passage"], texts[contestants[i]["answer"]["case_id"]])}
     return {"first": "ab"[order[0]], "better": "ab"[order[verdict["better"] - 1]], "reason": verdict["reason"],
-            **sides, "model": model, "usage": usage}
+            **sides, "model": model, "usage": usage, "cost_usd": dollars}
 
 
 def grade(client, args, criterion, proposition, contestants):
@@ -162,7 +175,7 @@ def main():
     ap.add_argument("--criterion", type=Path, metavar="FILE",
                     help=f"default: the one the agents were shown, or criteria/{CRITERION.name}")
     ap.add_argument("--out", type=Path, metavar="FILE", help="save the grade as JSON")
-    ap.add_argument("--model", default="claude-opus-5-6")
+    ap.add_argument("--model", default=MODEL, help=f"default {MODEL}")
     ap.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"], help="default high")
     ap.add_argument("--key-file", type=Path, default=Path.home() / ".keys/anthropic.txt",
                     help="Anthropic API key, unless ANTHROPIC_API_KEY is set (default ~/.keys/anthropic.txt)")
@@ -179,9 +192,10 @@ def main():
         result = grade(client, args, criterion, proposition, contestants)
     except (GradingError, anthropic.APIError) as e:
         sys.exit(f"Not graded. {e}")
-    cost = sum(r["usage"][k] * PRICE[k] / 1e6 for r in result["readings"] for k in PRICE)
+    costs = [r["cost_usd"] for r in result["readings"]]
+    total = None if None in costs else round(sum(costs), 5)
     result = {"proposition": proposition, "criterion": criterion, "a": contestants[0], "b": contestants[1], **result,
-              "effort": args.effort, "cost_usd": round(cost, 4) if args.model == "claude-opus-5-6" else None}
+              "grader": args.model, "effort": args.effort, "cost_usd": total}
     if args.out:
         args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
@@ -193,7 +207,7 @@ def main():
         for side in "ab":
             if not r[side]["passage_found"]:
                 print(f"  Warning: the passage quoted for {side} is not in the case word for word.")
-    print(f"\nWinner: {result['winner']} ({result['decided_by']})" + (f", ${cost:.2f}" if cost else ""))
+    print(f"\nWinner: {result['winner']} ({result['decided_by']})" + (f", ${total:.4f}" if total else ""))
 
 
 if __name__ == "__main__":
