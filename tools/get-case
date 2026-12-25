@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Print the full text of a case, with page markers.
+
+    get-case mass-462-0096-01
+    get-case mass-462-0096-01 > dotson.txt
+"""
+import argparse, signal, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "corpus"))
+import cases
+
+NOTES = """\
+[*97] marks where page 97 begins, for use as a pin cite. If a page begins in the
+middle of a word, the marker follows that word. Markers are not part of the opinion.
+Footnotes come after each opinion as [Footnote n], with markers for the pages they
+were printed on. Each paragraph is one line, and a few are over 4,000 characters.
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Print the full text of a case, with page markers.", epilog=NOTES,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("case_id", help="case ID from a search result, such as mass-462-0096-01")
+    args = ap.parse_args()
+    if not (found := cases.load(args.case_id)):
+        sys.exit(f"No case has the ID {args.case_id!r}. Use an ID from a search result, such as mass-462-0096-01.")
+    if hasattr(signal, "SIGPIPE"):
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # stop quietly when piped into head
+    case, text = found
+    header, body = text.split("\n\n", 1)
+    print(f"{header}\nCase ID: {case['id']}\n"
+          f"Starts on page {case['first_page']}. [*N] marks where page N begins.\n")
+    sys.stdout.write(cases.paginate(body, case["pages"], len(header) + 2))
+
+
+if __name__ == "__main__":
+    main()

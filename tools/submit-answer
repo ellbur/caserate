@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Deliver the final answer: the case to cite for the proposition.
+
+    submit-answer mass-462-0096-01 'Commonwealth v. Dotson, 462 Mass. 96, 99-100 (2012)' \\
+        --parenthetical 'amendment reducing a penalty is not retroactive without clear legislative intent'
+
+Checks that the citation, the pin cite and the case ID agree, then writes the
+answer as JSON to $CASERATE_ANSWER, or to answer.json in the current folder.
+"""
+import argparse, json, os, re, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "corpus"))
+import cases
+
+NOTES = """\
+example:
+  submit-answer mass-462-0096-01 'Commonwealth v. Dotson, 462 Mass. 96, 99-100 (2012)' \\
+      --parenthetical 'amendment reducing a penalty is not retroactive without clear legislative intent'
+
+The pin cite is the page or pages that support the proposition: 99, 99-100, "99, 101", or
+99 n.3 for a footnote. It is needed even when it is the case's first page: 462 Mass. 1003, 1003.
+Put the whole citation in single quotes, and write an apostrophe inside it as '\\''.
+Submitting again replaces the earlier answer.
+"""
+NOTE = r"\s*(?:&\s*)?nn?\.\s*\d+(?:\s*[-–&]\s*\d+)*"
+PAGE = r"\d+[a-z]?"  # 469 Mass. has pages 552a to 552d
+PIN = rf"{PAGE}(?:\s*[-–]\s*{PAGE})?(?:{NOTE})?"
+COMMON = {"commonwealth", "v", "vs", "in", "re", "the", "of", "a", "an", "and", "matter", "s", "another", "others"}
+
+
+def words(name):
+    return set(re.findall(r"[^\W_]+", name.lower())) - COMMON
+
+
+def pages_cited(pin):
+    """The pages a pin cite names. In 129-31 the second number is short for 131."""
+    pin = re.sub(NOTE, "", pin)
+    order = lambda page: (int(page.rstrip("abcdefghijklmnopqrstuvwxyz")), page)
+    for first, last in re.findall(rf"({PAGE})(?:\s*[-–]\s*({PAGE}))?", pin):
+        yield first
+        if last:
+            if last.isdigit() and first.isdigit() and len(last) < len(first):
+                last = first[:-len(last)] + last
+            if order(last) <= order(first):
+                raise ValueError(f"The page range {first}-{last} runs backwards.")
+            yield last
+
+
+def check(case, citation):
+    """Return the pin cite, or raise ValueError saying what to fix."""
+    cite, year = case["citation"], case["date"][:4]
+    example = f"{case['name']}, {cite}, PAGE ({year})"
+    m = re.search(rf"(?<!\d){re.escape(cite)}(?!\d)", citation)
+    if not m:
+        raise ValueError(f"{case['id']} is {case['name']}, {cite} ({year}), but the citation does not say "
+                         f"{cite!r}. Expected: {example}")
+    name, rest = citation[:m.start()], citation[m.end():]
+    if (want := words(case["name"] + " " + case["full_name"])) and not want & words(name):
+        raise ValueError(f"{case['id']} is {case['name']}, which does not match the name in the citation. "
+                         f"Expected: {example}")
+    m = re.fullmatch(rf",\s*({PIN}(?:\s*,\s*{PIN})*)\s*\((?:[^()]*\s)?(\d{{4}})\)\.?(.*)", rest, re.S)
+    if not m:
+        raise ValueError(f"After {cite!r} the citation needs a pin cite and then the year. Expected: {example}")
+    pin, cited_year, extra = m.groups()
+    if cited_year != year:
+        raise ValueError(f"The case was decided in {year}, not {cited_year}.")
+    if extra.strip():
+        raise ValueError(f"Remove {extra.strip()!r} from the end. An explanation goes in --parenthetical.")
+    have = {p for _, p in case["pages"]}
+    for page in pages_cited(pin):
+        if page not in have:
+            raise ValueError(f"Page {page} is not in this case, which runs from {case['first_page']} to {case['last_page']}.")
+    return pin
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Deliver the final answer: the case to cite for the proposition.",
+                                 epilog=NOTES, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("case_id", help="case ID from a search result")
+    ap.add_argument("citation", help="full citation with a pin cite")
+    ap.add_argument("--parenthetical", metavar="TEXT", help="optional short explanation of what the case says")
+    args = ap.parse_args()
+    if not (found := cases.load(args.case_id)):
+        sys.exit(f"Not submitted. No case has the ID {args.case_id!r}.")
+    citation = " ".join(args.citation.split())
+    try:
+        pin = check(found[0], citation)
+    except ValueError as e:
+        sys.exit(f"Not submitted. {e}")
+    parenthetical = " ".join((args.parenthetical or "").split())
+    if parenthetical.startswith("(") and parenthetical.endswith(")"):
+        parenthetical = parenthetical[1:-1].strip()
+    answer = {"case_id": args.case_id, "citation": citation, "pin_cite": pin,
+              "parenthetical": parenthetical or None}
+    path = Path(os.environ.get("CASERATE_ANSWER") or "answer.json")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(answer, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    print(f"Submitted: {citation}{f' ({parenthetical})' if parenthetical else ''}  [{args.case_id}]")
+
+
+if __name__ == "__main__":
+    main()

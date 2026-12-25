@@ -16,7 +16,10 @@ and `name:`. Add `--json` for machine-readable output.
   The reporter's headnotes and the parentheticals in `citations.jsonl` are not.
 - **What matches:** AND and NOT apply to the whole case. NEAR counts the words between the two terms, in either order.
 - **What comes back:** matching cases ranked by BM25, each with up to three excerpts. An excerpt gives its page and
-  says if it is from a concurrence, a dissent or a footnote. Excerpts are copied exactly from the corpus.
+  says if it is from a concurrence, a dissent or a footnote. Excerpts are copied exactly from the corpus, except that
+  `[*97]` marks where page 97 begins.
+- **How much comes back:** `-n` sets the number of cases, `--passages` the excerpts per case, and `--context` the words
+  shown on each side of the hits, up to the whole paragraph. `--offset` gets the next page of results.
 
 ## Things to know
 

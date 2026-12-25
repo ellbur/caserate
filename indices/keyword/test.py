@@ -49,6 +49,11 @@ def near(doc, a, b, distance):
                for x, y in product(spans(doc, a), spans(doc, b)))
 
 
+def unmarked(text):
+    """Take the page markers back out of an excerpt."""
+    return re.sub(r" \[\*\w+\](?=\s|$)|\[\*\w+\] ", "", text)
+
+
 def written(term):
     return term[0] if term[0].endswith("*") else '"' + " ".join(term) + '"'
 
@@ -89,7 +94,7 @@ def check(docs, corpus, index, queries, seed):
         query, matches = random_query(rng, docs)
         # Case names are indexed too, but the scan here covers only the opinions.
         full = f"text : ({query})"
-        total, page = search.search(db, full, limit=5)
+        total, page = search.search(db, full, limit=5, context=rng.choice([0, 5, 25, 200]))
         got = {r[0] for r in db.execute(
             "SELECT id FROM cases JOIN fts ON fts.rowid = cases.rowid WHERE fts MATCH ?", (full,))}
         want = {d for d, doc in docs.items() if matches(doc)}
@@ -101,7 +106,7 @@ def check(docs, corpus, index, queries, seed):
             raw = (corpus / "text" / f"{r['id']}.txt").read_text(encoding="utf-8")
             if not r["passages"]:
                 problems.append(f"no excerpt for {r['id']}")
-            problems += [f"excerpt not in {r['id']}" for p in r["passages"] if p["text"] not in raw]
+            problems += [f"excerpt not in {r['id']}" for p in r["passages"] if unmarked(p["text"]) not in raw]
         if problems:
             failures.append(f"FAIL {query}: {'; '.join(problems)}")
     return matched, failures
