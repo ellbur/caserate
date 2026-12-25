@@ -21,6 +21,15 @@ query syntax (put the whole query in single quotes for the shell):
                             It cannot contain OR; write NEAR(a b, 5) OR NEAR(a c, 5)
   name:dotson               word in the case name only
 
+Everything you list must be found in the same case, so each word you add finds fewer
+cases, and a long query often finds none. Start with two or three words that an opinion
+on the point could hardly avoid, look at the results, and then narrow:
+  flight "reasonable suspicion"                    start broad
+  NEAR(flight "reasonable suspicion", 25)          then ask for them close together
+Courts word things differently. List the alternatives with OR, and use * for endings:
+  (flight OR fled OR flee*) AND "reasonable suspicion"
+Write AND next to a parenthesis: a AND (b OR c). Without it the query is an error.
+
 Words match exactly as spelled, ignoring case, so use * to catch other endings:
 "warrant" does not match "warrants". NOT binds tightest, then AND, then OR.
 Put anything with punctuation in double quotes: "G. L. c. 272", "so-called", "§ 53".
@@ -154,6 +163,9 @@ def main():
     if args.json:
         print(json.dumps({"total": total, "results": results}, ensure_ascii=False, indent=1))
         return
+    if not total:
+        print("Note: every word, phrase and NEAR group has to be found in the same case. Take some out, "
+              "or give alternatives with OR and endings with *.", file=sys.stderr)
     shown = f", showing {results[0]['rank']}-{results[-1]['rank']}" if results else ""
     print(f"{total} matching case{'' if total == 1 else 's'}{shown}")
     for r in results:

@@ -34,7 +34,7 @@ runs, and refuses to compare two runs that were shown different ones.
 `propositions.jsonl` has one test sentence per line. `source_case` and `source_pages` say where it came from. Do not
 show these to the agents or the grader. The source case is in the corpus and is a valid answer, though not
 necessarily the best one. Write each sentence in different words from the opinion, so that searching for its exact words
-does not lead straight to the source.
+does not lead straight to the source. `other_cases` lists cases that also look citable for the sentence. It is not complete.
 
 ## Testing
 

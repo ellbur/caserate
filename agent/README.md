@@ -52,6 +52,10 @@ Each run makes a folder in `runs/`, which is not committed:
 
 `ended` is `finished`, `context_limit`, `timeout` or `error`.
 
+## A whole experiment
+
+    python3 experiment.py NAME     # from the top folder: every strategy on every test sentence, then every pair graded
+
 ## Testing
 
     python3 agent/test.py     # real Pi and sandbox, stand-in for the Anthropic API; free
