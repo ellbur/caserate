@@ -10,6 +10,7 @@
 
 The grader reads both cited cases in full, twice, with the two answers in the opposite
 order the second time. An agent wins only if both readings prefer it; otherwise it is a tie.
+If both agents cite the same case it is a tie, and the grader is not asked.
 """
 import argparse, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -67,7 +68,7 @@ def build_prompt(criterion, proposition, answers, texts):
     """The cases come in the order of the citations, so that swapping the citations swaps everything."""
     cited = "\n\n".join(f'<citation number="{i}" case_id="{a["case_id"]}">\n{as_cited(a)}\n</citation>'
                         for i, a in enumerate(answers, 1))
-    cases = "\n\n".join(f'<case id="{c}">\n{texts[c].strip()}\n</case>' for c in dict.fromkeys(a["case_id"] for a in answers))
+    cases = "\n\n".join(f'<case id="{a["case_id"]}">\n{texts[a["case_id"]].strip()}\n</case>' for a in answers)
     return (f"{cases}\n\n<grading_criterion>\n{criterion.strip()}\n</grading_criterion>\n\n"
             f"<proposition>\n{proposition}\n</proposition>\n\n{cited}\n\n"
             "Which citation meets the grading criterion better?")
@@ -118,8 +119,8 @@ def grade(client, args, criterion, proposition, contestants):
     a, b = (c["answer"] for c in contestants)
     if not a or not b:  # nothing to compare
         return {"winner": "a" if a else "b" if b else "tie", "decided_by": "missing answer", "readings": []}
-    if a["case_id"] == b["case_id"] and as_cited(a) == as_cited(b):
-        return {"winner": "tie", "decided_by": "same answer", "readings": []}
+    if a["case_id"] == b["case_id"]:  # a tie whatever the pin cites and parentheticals
+        return {"winner": "tie", "decided_by": "same case", "readings": []}
     texts = {c: case_text(c) for c in {a["case_id"], b["case_id"]}}
     with ThreadPoolExecutor(2) as pool:
         readings = list(pool.map(

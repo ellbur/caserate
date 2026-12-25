@@ -61,12 +61,13 @@ class Test(unittest.TestCase):
         starts = sorted(p.index('<case id="mass-465-0270-01">') == 0 for p in prompts)
         self.assertEqual(starts, [False, True])
 
-    def test_one_case_cited_twice_is_sent_once(self):
-        _, prompts = play(lambda p: 1, b={**SANTANA, "citation": "Commonwealth v. Santana, 465 Mass. 270, 282 (2013)"})
-        self.assertEqual([p.count("<case id=") for p in prompts], [1, 1])
+    def test_same_case_is_a_tie_without_a_model_call(self):
+        for b in {**SANTANA}, {**SANTANA, "citation": "Commonwealth v. Santana, 465 Mass. 270, 295 (2013)", "parenthetical": None}:
+            result, prompts = play(lambda p: 1, b=b)
+            self.assertEqual((result["winner"], result["decided_by"], prompts), ("tie", "same case", []))
 
     def test_no_model_call_needed(self):
-        for a, b, winner in (SANTANA, None, "a"), (None, SANTANA, "b"), (None, None, "tie"), (SANTANA, dict(SANTANA), "tie"):
+        for a, b, winner in (SANTANA, None, "a"), (None, SANTANA, "b"), (None, None, "tie"):
             result, prompts = play(lambda p: 1, a, b)
             self.assertEqual((result["winner"], prompts), (winner, []))
 

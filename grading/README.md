@@ -16,10 +16,13 @@ needs [uv](https://docs.astral.sh/uv/), and an Anthropic API key in `ANTHROPIC_A
 - For each citation the model copies the passage that matters most. The script checks that the passage is really in
   the case (`passage_found`), and prints a warning if not. This does not change the result.
 - The model is not told which strategy produced which answer, or that there are strategies.
-- If only one agent submitted an answer, that agent wins. If both submitted the same one, it is a tie. Neither uses the model.
+- If only one agent submitted an answer, that agent wins (`missing answer`).
+- If both cited the same case, it is a tie (`same case`), whatever their pin cites and parentheticals. The model is not
+  asked in either of these situations.
 - If either reading fails, nothing is recorded. There is no fallback to another model.
 
-`winner` in the output is `a`, `b` or `tie`, and `decided_by` says why.
+`winner` in the output is `a`, `b` or `tie`. `decided_by` says why: `both readings`, `readings disagree`, `same case` or
+`missing answer`.
 
 ## Criteria
 
