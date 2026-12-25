@@ -20,7 +20,8 @@ takes seconds. The options and the layout of the results match `indices/keyword/
 - **Passages:** whole paragraphs, joined up to 250 words. Longer paragraphs are split, at a sentence end where possible.
   A passage never mixes a majority with a dissent, or an opinion with a footnote. The case name is embedded with
   each passage but is not part of its text. There are 36,188 passages.
-- **What comes back:** cases ranked by their closest passage, each with up to three passages, copied exactly.
+- **What comes back:** cases ranked by their closest passage, each with up to three passages, copied exactly except
+  that `[*97]` marks where page 97 begins.
   `--limit`, `--offset` and `--passages` control how much. The default prints about 3,500 words.
 - **Tables:** `passages.start` is the passage's character offset in the case's text file.
 

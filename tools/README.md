@@ -5,11 +5,13 @@ The coding agent under test uses these as ordinary shell commands. Each has `--h
 | Command | What it does |
 |---|---|
 | `keyword-search QUERY` | Searches the [keyword index](../indices/keyword). |
+| `embeddings-search QUERY` | Searches the [embeddings index](../indices/embeddings). It needs the network and a Hugging Face key. |
 | `get-case ID` | Prints a case, with page markers. Redirect it to save a file: `get-case ID > case.txt` |
 | `submit-answer ID CITATION [--parenthetical TEXT]` | Delivers the answer. |
 
     keyword-search 'NEAR("reasonable suspicion" flight, 15)' -n 5 --context 40
     keyword-search 'NEAR("reasonable suspicion" flight, 15)' -n 5 --offset 5     # next page
+    embeddings-search 'flight alone does not justify a stop' -n 5 --passages 1
     get-case mass-462-0096-01 > dotson.txt
     submit-answer mass-462-0096-01 'Commonwealth v. Dotson, 462 Mass. 96, 99-100 (2012)' --parenthetical '...'
 

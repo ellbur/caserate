@@ -10,6 +10,9 @@ import numpy as np
 
 import embed
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "corpus"))
+from cases import paginate
+
 HELP = """\
 how to write a query:
   Describe what the passage should say, in a phrase or a full sentence. A legal
@@ -20,6 +23,9 @@ Every search returns the closest passages in the corpus, even when none is on
 point, so read them before relying on them. A passage that states the opposite of the query
 can also rank high. Cases are ranked by their single closest passage. The score
 (cosine similarity) is only useful for comparing results of the same query.
+
+In the passages, "p. 96" is the page a passage starts on, and [*97] marks where
+page 97 begins. The marker is not part of the opinion. The code in brackets after each case is its case ID.
 """
 
 
@@ -60,9 +66,10 @@ class Index:
             for n in hits[:passages]:
                 start, section, text = self.db.execute(
                     "SELECT start, section, text FROM passages WHERE n = ?", (n,)).fetchone()
-                first, last = pages_of(json.loads(pages), start, start + len(text))
+                pairs = json.loads(pages)
+                first, last = pages_of(pairs, start, start + len(text))
                 shown.append({"page": first, "last_page": last, "section": section,
-                              "score": round(float(scores[n]), 3), "text": text})
+                              "score": round(float(scores[n]), 3), "text": paginate(text, pairs, start)})
             results.append({"rank": rank, "id": str(cid), "name": name, "citation": citation, "date": date,
                             "score": round(float(scores[hits[0]]), 3), "passages": shown})
         return results
@@ -73,7 +80,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("query")
     ap.add_argument("-n", "--limit", type=int, default=10, help="cases to show (default 10)")
-    ap.add_argument("--offset", type=int, default=0, help="skip this many cases, to see more results")
+    ap.add_argument("--offset", type=int, default=0, help="skip this many cases, to see the next page of results")
     ap.add_argument("--passages", type=int, default=3, help="most passages per case (default 3)")
     ap.add_argument("--json", action="store_true", help="print results as JSON")
     ap.add_argument("--index", type=Path, default=Path(__file__).resolve().with_name("index.db"))
@@ -100,8 +107,9 @@ def main():
         print(f"\n{r['rank']}. {r['name']}, {r['citation']} ({r['date'][:4]})  [{r['id']}]")
         for p in r["passages"]:
             section = "" if p["section"] == "majority" else f" ({p['section'].removeprefix('majority, ')})"
-            pages = f"p. {p['page']}" if p["page"] == p["last_page"] else f"pp. {p['page']}-{p['last_page']}"
-            print(f"   {pages}{section}: " + p["text"].replace("\n", "\n      "))
+            print(f"   p. {p['page']}{section}: " + p["text"].replace("\n", "\n      "))
+    if results and results[-1]["rank"] < total:
+        print(f"\nFor the next page, add: --offset {results[-1]['rank']}")
 
 
 if __name__ == "__main__":
