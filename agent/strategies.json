@@ -1,0 +1,5 @@
+{
+ "keyword": ["keyword-search"],
+ "embeddings": ["embeddings-search"],
+ "combined": ["keyword-search", "embeddings-search"]
+}

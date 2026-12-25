@@ -1,0 +1,6 @@
+{
+  "name": "caserate-agent",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@earendil-works/pi-coding-agent": "1.11.0" }
+}

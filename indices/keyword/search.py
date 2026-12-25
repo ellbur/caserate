@@ -134,7 +134,8 @@ def main():
     ap.add_argument("--context", type=int, default=CONTEXT, metavar="WORDS",
                     help=f"words to show on each side of the hits, up to the whole paragraph (default {CONTEXT})")
     ap.add_argument("--json", action="store_true", help="print results as JSON")
-    ap.add_argument("--index", type=Path, default=Path(__file__).resolve().with_name("index.db"))
+    ap.add_argument("--index", type=Path, default=Path(__file__).resolve().with_name("index.db"),
+                    help=argparse.SUPPRESS)
     args = ap.parse_args()
     if min(args.limit, args.offset, args.passages, args.context) < 0:
         ap.error("--limit, --offset, --passages and --context cannot be negative")

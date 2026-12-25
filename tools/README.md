@@ -30,8 +30,8 @@ The answer goes to the file named by `$CASERATE_ANSWER`, or `answer.json` in the
 ## Setting up a run
 
 Put symlinks to the commands a strategy may use in a folder on the agent's `PATH`; they work from anywhere.
-The commands do not stop an agent from opening the corpus or the other index directly. Whatever runs the
-experiment has to do that.
+The commands do not stop an agent from opening the corpus or the other index directly. The [agent runner](../agent)
+runs them outside the sandbox the agent works in, which does.
 
 ## Testing
 
