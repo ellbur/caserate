@@ -83,7 +83,8 @@ def main():
     ap.add_argument("--offset", type=int, default=0, help="skip this many cases, to see the next page of results")
     ap.add_argument("--passages", type=int, default=3, help="most passages per case (default 3)")
     ap.add_argument("--json", action="store_true", help="print results as JSON")
-    ap.add_argument("--index", type=Path, default=Path(__file__).resolve().with_name("index.db"))
+    ap.add_argument("--index", type=Path, default=Path(__file__).resolve().with_name("index.db"),
+                    help=argparse.SUPPRESS)
     args = ap.parse_args()
     if min(args.limit, args.offset, args.passages) < 0:
         ap.error("--limit, --offset and --passages cannot be negative")
