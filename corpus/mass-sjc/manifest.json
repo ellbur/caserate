@@ -1,8 +1,10 @@
 {
   "source": "https://static.case.law",
-  "reporter": "mass",
-  "volumes": "462-477",
+  "volumes": [
+    "mass/462-477"
+  ],
   "cases": 1047,
+  "review_lists_skipped": 0,
   "words": 5160651,
   "earliest": "2012-04-12",
   "latest": "2017-09-20",

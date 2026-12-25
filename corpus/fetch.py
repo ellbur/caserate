@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Download reporter volumes from Harvard's Caselaw Access Project and build a corpus.
 
-    python3 corpus/fetch.py --reporter mass --volumes 462-477 --out corpus/mass-sjc
+    python3 corpus/fetch.py --volumes mass/422-477 mass-app-ct/40-90 --out corpus/mass
 
 Standard library only. Zips are cached in corpus/.cache (not committed); their
 hashes are written to <out>/manifest.json, and later builds of the same corpus
 stop if a downloaded volume no longer matches. See corpus/README.md for the output format.
 """
 import argparse, hashlib, io, json, re, shutil, sys, time, urllib.request, zipfile
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -113,7 +114,7 @@ def printed_pages(html):
     return printed
 
 
-def volume_zip(reporter, vol, expected):
+def volume_zip(reporter, vol, expected=None):
     path = CACHE / f"{reporter}-{vol}.zip"
     if not path.exists():
         CACHE.mkdir(exist_ok=True)
@@ -189,28 +190,49 @@ def build_case(reporter, vol, meta, html, warnings):
     return record, text
 
 
+def build_volume(reporter, vol, expected):
+    data, sha = volume_zip(reporter, vol, expected)
+    cases, warnings, listed = [], [], 0
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for name in sorted(n for n in z.namelist() if re.fullmatch(r"json/[\w-]+\.json", n)):
+            meta = json.loads(z.read(name))
+            html = z.read(f"html/{meta['file_name']}.html").decode()
+            # A few volumes print lists of appeals the court agreed or declined to hear.
+            # The source files them as cases, but they hold no opinion.
+            if re.match(r"\s*Further appellate review (granted|denied):", meta["casebody"]["opinions"][0]["text"]):
+                listed += 1
+                continue
+            rec, text = build_case(reporter, vol, meta, html, warnings)
+            cases.append((rec, text, meta["cites_to"]))
+    return sha, cases, warnings, listed
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--reporter", required=True, help="reporter slug, as listed on static.case.law")
-    ap.add_argument("--volumes", required=True, help="e.g. 462-477 or 462,465")
+    ap.add_argument("--volumes", required=True, nargs="+", metavar="REPORTER/VOLUMES",
+                    help="reporter slugs as listed on static.case.law, e.g. mass/462-477 mass-app-ct/90")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     vols = []
-    for part in args.volumes.split(","):
-        a, _, b = part.partition("-")
-        vols += range(int(a), int(b or a) + 1)
+    for spec in args.volumes:
+        reporter, _, numbers = spec.partition("/")
+        for part in numbers.split(","):
+            a, _, b = part.partition("-")
+            vols += [(reporter, v) for v in range(int(a), int(b or a) + 1)]
 
     manifest_path = args.out / "manifest.json"
     known = json.loads(manifest_path.read_text())["zip_sha256"] if manifest_path.exists() else {}
-    hashes, cases, warnings = {}, [], []
-    for vol in vols:
-        data, hashes[f"{args.reporter}/{vol}"] = volume_zip(args.reporter, vol, known.get(f"{args.reporter}/{vol}"))
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            for name in sorted(n for n in z.namelist() if re.fullmatch(r"json/[\w-]+\.json", n)):
-                meta = json.loads(z.read(name))
-                html = z.read(f"html/{meta['file_name']}.html").decode()
-                cases.append((*build_case(args.reporter, vol, meta, html, warnings), meta))
-        print(f"{args.reporter} {vol}: {len(cases)} cases so far", file=sys.stderr)
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda v: volume_zip(*v) and None, vols))
+    print(f"{len(vols)} volumes downloaded", file=sys.stderr)
+    hashes, cases, warnings, skipped = {}, [], [], 0
+    with ProcessPoolExecutor(6) as pool:
+        built = pool.map(build_volume, *zip(*vols), [known.get(f"{r}/{v}") for r, v in vols])
+        for (reporter, vol), (sha, more, warned, listed) in zip(vols, built):
+            hashes[f"{reporter}/{vol}"] = sha
+            cases += more
+            warnings += warned
+            skipped += listed
 
     ids = {rec["id"] for rec, _, _ in cases}
     assert len(ids) == len(cases), "duplicate case ids"
@@ -220,10 +242,10 @@ def main():
     text_dir.mkdir(parents=True)
     inside = 0
     with open(args.out / "cases.jsonl", "w") as fc, open(args.out / "citations.jsonl", "w") as fe:
-        for rec, text, meta in cases:
+        for rec, text, cites_to in cases:
             (text_dir / f"{rec['id']}.txt").write_text(text)
             fc.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            for c in meta["cites_to"]:
+            for c in cites_to:
                 if c.get("opinion_index", 0) < 0:
                     continue  # cited only in the reporter's headnotes
                 to = [i for i in (q.strip("/").replace("/", "-") for q in c.get("case_paths", [])) if i in ids]
@@ -234,7 +256,8 @@ def main():
                                     ensure_ascii=False) + "\n")
     dates = sorted(r["date"] for r, _, _ in cases)
     manifest_path.write_text(json.dumps({
-        "source": BASE, "reporter": args.reporter, "volumes": args.volumes, "cases": len(cases),
+        "source": BASE, "volumes": args.volumes, "cases": len(cases),
+        "review_lists_skipped": skipped,
         "words": sum(r["words"] for r, _, _ in cases), "earliest": dates[0], "latest": dates[-1],
         "citations_to_cases_in_corpus": inside, "zip_sha256": hashes}, indent=2) + "\n")
     for w in warnings:
