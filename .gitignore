@@ -4,3 +4,6 @@ indices/keyword/index.db
 indices/keyword/index.tmp
 agent/node_modules/
 runs/
+indices/embeddings/index.db
+indices/embeddings/index.tmp
+indices/embeddings/cache.db*
