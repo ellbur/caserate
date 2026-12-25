@@ -1,2 +1,4 @@
 corpus/.cache/
 __pycache__/
+indices/keyword/index.db
+indices/keyword/index.tmp
