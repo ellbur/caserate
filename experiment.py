@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every strategy on every test sentence, grade every pair, and print a summary.
 
-    python3 experiment.py NAME [--only ID ...] [--jobs 10] [-- options for agent/run.py]
+    python3 experiment.py NAME [--sentences FILE] [--only ID ...] [--jobs 10] [-- options for agent/run.py]
 
 Results go to runs/NAME/<sentence id>/. Run it again with the same name to finish an interrupted
 experiment: what is already there is kept. It spends money on the Anthropic key.
@@ -80,11 +80,13 @@ def main():
         argv, options = argv[:argv.index("--")], argv[argv.index("--") + 1:]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name")
-    ap.add_argument("--only", nargs="+", metavar="ID", help="sentence IDs from grading/propositions.jsonl (default all)")
+    ap.add_argument("--sentences", type=Path, default=REPO / "grading/propositions.jsonl", metavar="FILE",
+                    help="test sentences (default grading/propositions.jsonl)")
+    ap.add_argument("--only", nargs="+", metavar="ID", help="IDs of the sentences to run (default all in the file)")
     ap.add_argument("--jobs", type=int, default=10, help="how many runs or gradings at once (default 10)")
     ap.add_argument("--summary", action="store_true", help="only print the summary of what is there")
     args = ap.parse_args(argv)
-    sentences = [json.loads(line) for line in (REPO / "grading/propositions.jsonl").read_text().splitlines()]
+    sentences = [json.loads(line) for line in args.sentences.read_text().splitlines()]
     if args.only:
         if unknown := set(args.only) - {s["id"] for s in sentences}:
             ap.error(f"no such sentence: {', '.join(unknown)}")
