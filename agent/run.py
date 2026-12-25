@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Have one agent, with one strategy's commands, find a citation for a proposition.
 
-    python3 agent/run.py --strategy keyword --grading-prompt prompt.md 'A jury may ...'
+    python3 agent/run.py --strategy keyword 'A jury may ...'
 """
 import argparse, json, os, re, shutil, signal, socketserver, subprocess, sys, tempfile, threading, time
 from datetime import datetime
@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 TOOLS = REPO / "tools"
 STRATEGIES = json.loads((HERE / "strategies.json").read_text())
+CRITERION = REPO / "grading/criteria/following-citation.md"  # the grader's default too
 PI = HERE / "node_modules/.bin/pi"
 SYSTEM = "You are a legal researcher. You work by running shell commands with the bash tool."
 COMMAND_TIMEOUT = 120
@@ -188,7 +189,8 @@ def main():
     ap = argparse.ArgumentParser(description="Have one agent find a citation for a proposition.")
     ap.add_argument("proposition")
     ap.add_argument("--strategy", required=True, choices=STRATEGIES)
-    ap.add_argument("--grading-prompt", required=True, type=Path, metavar="FILE", help="shown to the agent as it is")
+    ap.add_argument("--grading-prompt", type=Path, default=CRITERION, metavar="FILE",
+                    help="criterion shown to the agent word for word (default grading/criteria/following-citation.md)")
     ap.add_argument("--context-limit", type=int, default=100_000, metavar="TOKENS", help="default 100000")
     ap.add_argument("--max-cases", type=int, default=50, help="different cases get-case will open (default 50)")
     ap.add_argument("--model", default="claude-sonnet-5-6")

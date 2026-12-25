@@ -4,10 +4,12 @@
 it submits. It needs Linux with `bwrap`, and an Anthropic key in `~/.keys/anthropic.txt` or `ANTHROPIC_API_KEY`.
 
     npm ci --ignore-scripts --prefix agent     # once; installs the pinned version of Pi
-    python3 agent/run.py --strategy keyword --grading-prompt agent/example-grading-prompt.md 'PROPOSITION'
+    python3 agent/run.py --strategy keyword 'PROPOSITION'
 
 Add `--dry-run` to see the prompt without spending anything, and `--help` for the model, thinking level and limits.
-`example-grading-prompt.md` is a stand-in for trying the runner, not a chosen definition of "best".
+
+The agent is shown the [grader](../grading)'s own criterion file, word for word. `--grading-prompt` picks another one from
+`grading/criteria/`. The text is recorded in `result.json`, which is where the grader reads it from.
 
 | File | What it is |
 |---|---|
