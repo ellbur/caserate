@@ -87,7 +87,9 @@ class Test(unittest.TestCase):
 
     def test_propositions_name_real_cases(self):
         for line in (g.HERE / "propositions.jsonl").read_text().splitlines():
-            self.assertTrue(g.case_text(json.loads(line)["source_case"]))
+            p = json.loads(line)
+            for case in [p["source_case"], p.get("cited_in"), *p.get("other_cases", [])]:
+                self.assertTrue(case is None or (g.HERE.parent / f"corpus/mass/text/{case}.txt").exists(), case)
 
 
 if __name__ == "__main__":

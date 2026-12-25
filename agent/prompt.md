@@ -16,7 +16,7 @@ This is the prompt the grader will be given:
 
 One case from the collection, cited with a pin cite to the page that supports the proposition, and a parenthetical if it helps. Deliver it with `submit-answer`. Only a submitted answer counts; what you write in your messages is not graded. You can submit again to replace your answer, and the last one is graded. Read the pages you cite before you submit.
 
-Assume every case in the collection is still good law.
+The collection covers the Massachusetts Supreme Judicial Court and Appeals Court from 1996 to September 2017. It has no older cases and no cases from other courts. Assume every case in it is still good law.
 
 # Your tools
 

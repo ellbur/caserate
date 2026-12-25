@@ -42,6 +42,16 @@ does not lead straight to the source. `other_cases` lists cases that also look c
 `candidates.py` lists raw material for more sentences: a random sample of points for which a judge in the corpus cited
 another case in it that few opinions cite. It never uses a search index, so the choice favors neither search strategy.
 
+The 50 sentences with `cited_in` were written from it. `source_case` is the case the judge cited, and `cited_in` is the
+opinion that cited it. Candidates were read in the order of the list. These were skipped:
+
+- standards of review and other points that many opinions repeat
+- citations to the facts or to an earlier stage of the same dispute
+- citations where the cited page does not support a clear point that stands alone
+
+The rest were reworded in plain language, avoiding phrases of five or more words from either opinion except for names
+of crimes. Nobody checked how hard they are to find, since that would have meant using an index.
+
 ## Testing
 
     grading/test.py
