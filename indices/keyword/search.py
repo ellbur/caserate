@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "corpus"))
-from cases import label, paginate
+from cases import CORPUS, label, paginate
 
 SYNTAX = """\
 query syntax (put the whole query in single quotes for the shell):
@@ -152,6 +152,9 @@ def main():
         sys.exit(f"No index at {args.index}. Build it with: python3 indices/keyword/build.py")
 
     db = sqlite3.connect(f"{args.index.resolve().as_uri()}?mode=ro", uri=True)
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'about'").fetchone() or \
+            db.execute("SELECT corpus FROM about").fetchone()[0] != CORPUS.name:
+        sys.exit(f"{args.index} is not an index of corpus/{CORPUS.name}. Rebuild it with: python3 indices/keyword/build.py")
     try:
         total, results = search(db, args.query, args.limit, args.offset, args.passages, args.context)
     except sqlite3.OperationalError as e:

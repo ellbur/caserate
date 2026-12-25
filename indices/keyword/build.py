@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Build the keyword index of a corpus as a SQLite FTS5 database.
 
-    python3 indices/keyword/build.py [--corpus corpus/mass-sjc] [--out indices/keyword/index.db]
+    python3 indices/keyword/build.py [--corpus corpus/mass] [--out indices/keyword/index.db]
 
 One row per case: its name and the text of its opinions. Headnotes, citation
 data and the labels our corpus adds to the text files are not indexed.
 """
-import argparse, json, os, re, sqlite3
+import argparse, json, os, re, sqlite3, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "corpus"))
+from cases import CORPUS
 FOOTNOTE = re.compile(r"(?m)^\[Footnote ([^\]\n]+)\]")
 
 SCHEMA = """
 CREATE TABLE cases(rowid INTEGER PRIMARY KEY, id TEXT UNIQUE, name TEXT, citation TEXT,
                    date TEXT, pages TEXT, sections TEXT);
+CREATE TABLE about(corpus TEXT);
 CREATE VIRTUAL TABLE fts USING fts5(name, text, tokenize = 'unicode61 remove_diacritics 2');
 """
 
@@ -40,7 +43,7 @@ def index_text(text, opinions):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--corpus", type=Path, default=ROOT / "corpus/mass-sjc")
+    ap.add_argument("--corpus", type=Path, default=CORPUS)
     ap.add_argument("--out", type=Path, default=Path(__file__).with_name("index.db"))
     args = ap.parse_args()
 
@@ -58,6 +61,7 @@ def main():
                        (count, case["id"], case["name"], case["citation"], case["date"],
                         json.dumps(case["pages"]), json.dumps(sections)))
             db.execute("INSERT INTO fts(rowid, name, text) VALUES (?,?,?)", (count, case["name"], text))
+    db.execute("INSERT INTO about VALUES (?)", (args.corpus.resolve().name,))
     db.execute("INSERT INTO fts(fts) VALUES ('optimize')")
     db.commit()
     db.execute("VACUUM")

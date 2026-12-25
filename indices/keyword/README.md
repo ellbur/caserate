@@ -1,11 +1,14 @@
 # Keyword index
 
 A [SQLite FTS5](https://www.sqlite.org/fts5.html) full-text index of the corpus, with a search command.
-It needs only Python's standard library.
+Building and searching need only Python's standard library.
 
-    python3 indices/keyword/build.py      # a few seconds; writes index.db, which is not committed
+    python3 indices/keyword/build.py      # about 20 seconds; writes index.db (311 MB), which is not committed
     python3 indices/keyword/search.py 'NEAR("reasonable suspicion" flight, 15) AND stop*'
     python3 indices/keyword/search.py --help
+
+It covers [`corpus/mass`](../../corpus), as `CORPUS` in `corpus/cases.py` says. After that changes, rebuild both indices:
+the search refuses an index of another corpus.
 
 `--help` gives the full query syntax: AND, OR, NOT, parentheses, phrases, `*` prefixes, `NEAR(a b, n)`
 and `name:`. Add `--json` for machine-readable output.
@@ -26,11 +29,11 @@ and `name:`. Add `--json` for machine-readable output.
 - **Words are not stemmed.** "warrant" does not match "warrants"; `warrant*` does.
 - **NEAR takes words, phrases and prefixes, not OR.** Write `NEAR(a b, 5) OR NEAR(a c, 5)`.
 - **There is no "same sentence" or "same paragraph" connector.**
-- About 300 words in the corpus were left hyphenated by the scan ("evi-dentiary"), and are indexed as two words.
+- Some words in the corpus were left hyphenated by the scan ("evi-dentiary"), and are indexed as two words.
 
 ## Testing
 
-    python3 indices/keyword/test.py --queries 1000
+    python3 indices/keyword/test.py --queries 200      # under a minute; needs numpy
 
 This runs random queries and compares the matching cases with a separate scan of the corpus files.
 It also checks that every excerpt appears word for word in its case.

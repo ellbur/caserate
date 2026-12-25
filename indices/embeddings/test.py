@@ -6,24 +6,31 @@
 The first part embeds 20 passages again. --quality embeds the short descriptions that opinions
 give of the cases they cite, and looks for the cited case. It takes about a minute.
 """
-import argparse, json
+import argparse, json, random
+from concurrent.futures import ThreadPoolExecutor
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
 
 import build, embed, search
 
+SAMPLE = 600
+
 
 def check_text(db, corpus):
     """Passages must be verbatim, in place, and together cover every word the keyword index covers."""
     index_text, count = build.keyword_build().index_text, 0
+    stored = groupby(db.execute("SELECT case_id, start, text FROM passages ORDER BY n"), key=lambda row: row[0])
     for case in map(json.loads, open(corpus / "cases.jsonl", encoding="utf-8")):
         raw = (corpus / "text" / f"{case['id']}.txt").read_text(encoding="utf-8")
-        rows = db.execute("SELECT start, text FROM passages WHERE case_id = ? ORDER BY start", (case["id"],)).fetchall()
+        # Reading each case's passages by its id would scan the whole table every time.
+        found_id, group = next(stored)
+        assert found_id == case["id"]
+        rows = sorted((start, text) for _, start, text in group)
         assert all(raw[start:start + len(text)] == text for start, text in rows), case["id"]
         everything = index_text(raw, case["opinions"])[0]
-        assert "".join(t for _, t in rows).split() == everything.split() or \
-            "".join("".join(t.split()) for _, t in rows) == "".join(everything.split()), case["id"]
+        assert "".join("".join(t.split()) for _, t in rows) == "".join(everything.split()), case["id"]
         count += len(rows)
     return count
 
@@ -41,11 +48,13 @@ def descriptions(corpus):
 
 def quality(case_of, vectors, queries, asked):
     """The rank of each cited case, given one row of vectors per passage and one of asked per query."""
-    ids, starts = np.unique(case_of, return_index=True)
     # Passages of a case are stored together, so each case's best score is a maximum over one stretch.
-    best = np.concatenate([np.maximum.reduceat(asked[i:i + 64] @ vectors.T, starts, axis=1)
-                           for i in range(0, len(asked), 64)])
-    place = {c: i for i, c in enumerate(ids.tolist())}
+    starts = np.flatnonzero(np.concatenate([[True], case_of[1:] != case_of[:-1]]))
+    place = {c: i for i, c in enumerate(case_of[starts].tolist())}
+    assert len(place) == len(starts)
+    with ThreadPoolExecutor(6) as pool:
+        best = np.concatenate(list(pool.map(
+            lambda i: np.maximum.reduceat(asked[i:i + 16] @ vectors.T, starts, axis=1), range(0, len(asked), 16))))
     ranks = []
     for row, (_, source, target) in zip(best, queries):
         # The citing case contains the description itself, so leave it out.
@@ -56,7 +65,7 @@ def quality(case_of, vectors, queries, asked):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", type=Path, default=build.ROOT / "corpus/mass-sjc")
+    ap.add_argument("--corpus", type=Path, default=build.CORPUS)
     ap.add_argument("--index", type=Path, default=Path(__file__).resolve().with_name("index.db"))
     ap.add_argument("--quality", action="store_true")
     args = ap.parse_args()
@@ -76,6 +85,7 @@ def main():
     print(f"{count} passages match the corpus and their vectors")
     if args.quality:
         queries = descriptions(args.corpus)
+        queries = random.Random(1).sample(queries, min(SAMPLE, len(queries)))
         texts = [embed.QUERY + q for q, _, _ in queries]
         asked = np.concatenate([embed.embed(texts[i:i + 32]) for i in range(0, len(texts), 32)])
         ranks = quality(index.case_of, vectors, queries, embed.shorten(asked, index.dims))

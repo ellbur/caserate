@@ -11,7 +11,7 @@ import numpy as np
 import embed
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "corpus"))
-from cases import paginate
+from cases import CORPUS, paginate
 
 HELP = """\
 how to write a query:
@@ -39,9 +39,11 @@ def pages_of(pairs, start, end):
 class Index:
     def __init__(self, path):
         self.db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
-        self.model, self.dims = self.db.execute("SELECT model, dims FROM about").fetchone()
-        if self.model != embed.MODEL:
-            sys.exit(f"This index was built with {self.model}, not {embed.MODEL}. Build it again.")
+        about = self.db.execute("SELECT * FROM about").fetchone()
+        self.dims = about[1]
+        if (about[0], *about[2:]) != (embed.MODEL, CORPUS.name):
+            sys.exit(f"{path} is not an index of corpus/{CORPUS.name} made with {embed.MODEL}. "
+                     "Rebuild it with: python3 indices/embeddings/build.py")
         self.case_of = np.array([c for c, in self.db.execute("SELECT case_id FROM passages ORDER BY n")])
 
     def scores(self, vector):

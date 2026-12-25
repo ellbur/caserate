@@ -2,7 +2,8 @@
 import json
 from pathlib import Path
 
-CORPUS = Path(__file__).resolve().with_name("mass-sjc")
+# The corpus in use. After changing it, rebuild both indices; the searches refuse an index of another corpus.
+CORPUS = Path(__file__).resolve().with_name("mass")
 
 
 def load(case_id, corpus=CORPUS):

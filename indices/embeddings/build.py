@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Build the embeddings index of a corpus.
 
-    python3 indices/embeddings/build.py [--corpus corpus/mass-sjc] [--out indices/embeddings/index.db]
+    python3 indices/embeddings/build.py [--corpus corpus/mass] [--out indices/embeddings/index.db]
 
 Covers the same text as the keyword index: the name of each case and its
 opinions. Each opinion is cut into passages, and each passage gets a vector.
 """
-import argparse, hashlib, importlib.util, json, os, re, sqlite3
+import argparse, hashlib, importlib.util, json, os, re, sqlite3, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -15,6 +15,8 @@ import numpy as np
 import embed
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "corpus"))
+from cases import CORPUS
 MAX_WORDS = 250
 DIMS = 1024  # of 4096; finds cited cases about as well (see README) and searches faster
 BATCH = 32
@@ -23,7 +25,7 @@ SCHEMA = """
 CREATE TABLE cases(id TEXT PRIMARY KEY, name TEXT, citation TEXT, date TEXT, pages TEXT);
 CREATE TABLE passages(n INTEGER PRIMARY KEY, case_id TEXT, start INTEGER, section TEXT, text TEXT);
 CREATE TABLE vectors(first INTEGER PRIMARY KEY, data BLOB);
-CREATE TABLE about(model TEXT, dims INTEGER);
+CREATE TABLE about(model TEXT, dims INTEGER, corpus TEXT);
 """
 ABBREVIATION = re.compile(
     r"(?:\b(?:[A-Za-z]|vs|cf|[Ii]d|[Ss]ee|Mass|App|Ct|Supp|Stat|Const|amend|art|cl|cert|[Nn]os?|pp|par|Rev|Ed|Sess"
@@ -93,7 +95,7 @@ def load_vectors(texts, cache_path):
     todo.sort(key=lambda kt: len(kt[1]))
     batches = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
     print(f"{len(texts)} passages, {len(todo)} to embed", flush=True)
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(24) as pool:
         try:
             for n, (batch, rows) in enumerate(zip(batches, pool.map(
                     lambda b: embed.embed([t for _, t in b]), batches)), 1):
@@ -111,7 +113,7 @@ def load_vectors(texts, cache_path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--corpus", type=Path, default=ROOT / "corpus/mass-sjc")
+    ap.add_argument("--corpus", type=Path, default=CORPUS)
     ap.add_argument("--out", type=Path, default=Path(__file__).with_name("index.db"))
     ap.add_argument("--dims", type=int, default=DIMS, help=f"numbers to keep per vector (default {DIMS})")
     args = ap.parse_args()
@@ -139,7 +141,7 @@ def main():
             rows = embed.shorten(np.array(block, np.float32), args.dims).astype(np.float16)
             db.execute("INSERT INTO vectors VALUES (?,?)", (first, rows.tobytes()))
             block, first = [], n
-    db.execute("INSERT INTO about VALUES (?,?)", (embed.MODEL, args.dims))
+    db.execute("INSERT INTO about VALUES (?,?,?)", (embed.MODEL, args.dims, args.corpus.resolve().name))
     db.commit()
     db.close()
     os.replace(tmp, args.out)
