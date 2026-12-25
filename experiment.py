@@ -6,12 +6,13 @@
 Results go to runs/NAME/<sentence id>/. Run it again with the same name to finish an interrupted
 experiment: what is already there is kept. It spends money on the Anthropic key.
 """
-import argparse, json, shutil, subprocess, sys
+import argparse, json, shutil, subprocess, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
+LIMIT_REACHED = threading.Event()
 STRATEGIES = list(json.loads((REPO / "agent/strategies.json").read_text()))
 
 
@@ -36,10 +37,12 @@ def run_agent(folder, sentence, strategy, options):
 def grade(folder, sentence, a, b, grader):
     here = folder / sentence["id"]
     out = here / f"grade-{a}-{b}.json"
-    if out.exists():
+    if out.exists() or LIMIT_REACHED.is_set():
         return
     p = subprocess.run([REPO / "grading/grade.py", here / a, here / b, "--out", out, "--model", grader], capture_output=True, text=True)
     result = read(out)
+    if not result and "usage limit" in p.stderr:
+        LIMIT_REACHED.set()  # the ChatGPT plan's; run the experiment again after it resets
     print(f"{sentence['id']} {a} v. {b}: " + ({"a": a, "b": b}.get(result["winner"], "tie") if result
                                               else f"not graded. {p.stderr[-300:]}"), flush=True)
 
@@ -88,7 +91,8 @@ def main():
                     help="test sentences (default grading/propositions.jsonl)")
     ap.add_argument("--only", nargs="+", metavar="ID", help="IDs of the sentences to run (default all in the file)")
     ap.add_argument("--jobs", type=int, default=10, help="how many runs or gradings at once (default 10)")
-    ap.add_argument("--grader", default="claude-haiku-5-5", metavar="MODEL", help="model that grades (default claude-haiku-5-5)")
+    ap.add_argument("--grader", default="claude-haiku-5-5", metavar="MODEL",
+                    help="model that grades (default claude-haiku-5-5; chatgpt/gpt-6.1-terra is better and uses the ChatGPT plan)")
     ap.add_argument("--summary", action="store_true", help="only print the summary of what is there")
     args = ap.parse_args(argv)
     sentences = [json.loads(line) for line in args.sentences.read_text().splitlines()]
@@ -101,7 +105,7 @@ def main():
         with ThreadPoolExecutor(args.jobs) as pool:
             list(pool.map(lambda job: run_agent(folder, *job, options), [(x, s) for x in sentences for s in STRATEGIES]))
             list(pool.map(lambda job: grade(folder, *job, args.grader), [
-                (x, a, b) for x in sentences for a, b in combinations(STRATEGIES, 2)
+                (x, a, b) for a, b in combinations(STRATEGIES, 2) for x in sentences  # one pair of strategies at a time
                 if all((r := read(folder / x["id"] / s / "result.json")) and r["ended"] not in ("error", "timeout") for s in (a, b))]))
     summary(folder, sentences)
 

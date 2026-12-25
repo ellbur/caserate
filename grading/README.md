@@ -75,13 +75,26 @@ its counts by it. `point_case` is the case that was cited for the original point
 sentence; Haiku 5.5's sentences were a tenth of the price but often referred to something the reader cannot see, or
 were plainly false.
 
-## How far to trust the cheap grader
+## Which grader to use
 
-Haiku 5.5 graded the 31 pairs of different cases that Opus had graded, twice each, at about $0.006 a pair against $0.18.
-Where Opus picked a winner, Haiku picked the same one in 38 of 54 gradings, the other one in 8, and called 8 ties. On the
-marginal pairs alone (five sentences) it was 10, 5 and 5 of 20. There Sonnet 5.6 at medium effort got 13, 4 and 3 of 20
-for $0.11 a pair, and Opus graded again got 9, 0 and 1 of 10 for $0.22. Haiku is fine for trying things out. Use Opus
-(`--model claude-opus-5-6`, or `--grader` in `experiment.py`) for results that matter.
+`--model chatgpt/MODEL` (or `--grader` in `experiment.py`) uses an OpenAI model on the ChatGPT plan that Pi is signed in to
+(`agent/node_modules/.bin/pi auth login openai`). It costs no money but uses up the plan's allowance. When that runs out,
+`experiment.py` stops grading; run it again with the same name after the allowance resets.
+
+Each grader redid pairs that Opus had graded, twice unless noted. Counted against Opus where Opus had picked a winner:
+
+| Grader | Marginal pairs: same, reversed, tie | Other pairs: same, reversed, tie | Per pair |
+|---|---|---|---|
+| Opus 5.6 again, once | 9, 0, 1 | | $0.22 |
+| Sonnet 5.6, medium effort | 13, 4, 3 | | $0.11 |
+| GPT-6.1 Terra | 13, 2, 5 | 30, 4, 0 | plan ($0.033 at API prices) |
+| GPT-6.2 Sol | 13, 5, 2 | 26, 5, 3 | plan ($0.069) |
+| GPT-6 Luna | 11, 7, 2 | 21, 4, 9 | plan ($0.004) |
+| Haiku 5.5 | 10, 5, 5 | 28, 3, 3 | $0.006 |
+
+The marginal pairs come from only five sentences and the others from nine. Opus is a reference, not the truth.
+Terra is the best of the cheap ones. On 2026-12-25 a Plus plan's allowance ran out after gradings worth about $6.50 at
+API prices, which would be about 200 by Terra.
 
 ## Testing
 

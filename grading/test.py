@@ -7,8 +7,9 @@
 
     grading/test.py
 """
-import contextlib, json, sys, types, unittest
+import contextlib, json, os, sys, tempfile, types, unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grade as g
@@ -76,6 +77,32 @@ class Test(unittest.TestCase):
             play(lambda p: "refusal")
         with self.assertRaises(g.GradingError):
             play(lambda p: "schema_enforcement_failed")
+
+    def test_chatgpt_model(self):
+        """With a stand-in for Pi that checks what it is given."""
+        with tempfile.TemporaryDirectory() as folder:
+            pi = Path(folder) / "pi"
+            side = {"passage": FOUND, "assessment": ""}
+            message = {"role": "assistant", "stopReason": "stop", "model": "gpt-x",
+                       "usage": {"input": 5, "output": 6, "cacheRead": 7, "cacheWrite": 8, "cost": {"total": .5}}, "content": [
+                           {"type": "text", "text": json.dumps({"citation_1": side, "citation_2": side, "reason": "", "better": 1})}]}
+            pi.write_text(f"""#!{sys.executable}
+import json, os, sys
+assert "OPENAI_API_KEY" not in os.environ and json.loads(os.environ["GRADE_SCHEMA"])
+assert sys.argv[sys.argv.index("--model") + 1] == "gpt-x" and "PROPOSITION" in sys.stdin.read()
+print(json.dumps({{"type": "message_end", "message": {message!r}}}))
+""")
+            pi.chmod(0o755)
+            args = types.SimpleNamespace(model="chatgpt/gpt-x", effort="high")
+            pair = [{"answer": SANTANA}, {"answer": GONZALEZ}]
+            with mock.patch.object(g, "PI", pi), mock.patch.dict(os.environ, OPENAI_API_KEY="x"):
+                result = g.grade(None, args, "CRITERION", "PROPOSITION", pair)
+                self.assertEqual((result["decided_by"], result["readings"][0]["cost_usd"]), ("readings disagree", 0))
+                self.assertEqual(result["readings"][0]["usage"]["cache_read_input_tokens"], 7)
+                message.update(stopReason="error", errorMessage="usage limit")
+                pi.write_text(f"#!{sys.executable}\nprint({json.dumps(json.dumps({'type': 'message_end', 'message': message}))})\n")
+                with self.assertRaisesRegex(g.GradingError, "usage limit"):
+                    g.grade(None, args, "CRITERION", "PROPOSITION", pair)
 
     def test_cost(self):
         self.assertAlmostEqual(g.cost("claude-haiku-5-5", dict(zip(g.TOKENS, (1e5, 0, 0, 1e4)))), .015)

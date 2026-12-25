@@ -12,7 +12,7 @@ The grader reads both cited cases in full, twice, with the two answers in the op
 order the second time. An agent wins only if both readings prefer it; otherwise it is a tie.
 If both agents cite the same case it is a tie, and the grader is not asked.
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, json, os, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 GET_CASE = HERE.parent / "tools/get-case"
 CRITERION = HERE / "criteria/following-citation.md"
 MODEL = "claude-haiku-5-5"
+PI = HERE.parent / "agent/node_modules/.bin/pi"
 TOKENS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 PRICES = {  # $ per million of each of TOKENS, by the longest prompt they apply to
     "claude-haiku-5-5": [(100_000, (.1, .125, .01, .5)), (1e9, (.5, .625, .05, 2.5))],
@@ -98,7 +99,41 @@ def cost(model, usage):
             return sum(usage[k] * price for k, price in zip(TOKENS, prices)) / 1e6
 
 
+def ask_chatgpt(args, prompt):
+    """Ask an OpenAI model through Pi's ChatGPT sign-in. It uses up the plan's allowance and costs no money."""
+    env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY"}  # Pi must not bill a key instead
+    with tempfile.TemporaryDirectory() as empty:
+        for _ in range(ATTEMPTS):
+            try:
+                p = subprocess.run(
+                    [PI, "--provider", "openai", "--model", args.model.removeprefix("chatgpt/"), "--thinking", args.effort,
+                     "--system-prompt", SYSTEM, "--mode", "json", "--print", "--no-session", "--no-tools", "--no-extensions",
+                     "--extension", HERE / "schema.ts", "--no-mcp", "--no-skills", "--no-prompt-templates",
+                     "--no-context-files", "--no-approve"],
+                    input=prompt, capture_output=True, text=True, cwd=empty, timeout=900,
+                    env={**env, "GRADE_SCHEMA": json.dumps(SCHEMA)})
+            except subprocess.TimeoutExpired:
+                continue
+            events = [json.loads(line) for line in p.stdout.splitlines() if line.startswith("{")]
+            reply = next((e["message"] for e in reversed(events)
+                          if e["type"] == "message_end" and e["message"]["role"] == "assistant"), None)
+            if not reply:
+                raise GradingError(f"Pi gave no reply. {p.stderr[-300:]}")
+            if reply["stopReason"] != "stop":
+                raise GradingError(f"The grader gave no verdict: {reply.get('errorMessage') or reply['stopReason']}")
+            used = reply["usage"]
+            usage = dict(zip(TOKENS, (used[k] for k in ("input", "cacheWrite", "cacheRead", "output"))))
+            try:
+                verdict = json.loads("".join(b["text"] for b in reply["content"] if b["type"] == "text"))
+            except ValueError:
+                continue
+            return verdict, {**usage, "api_price_usd": used["cost"]["total"]}, 0, reply["model"]
+    raise GradingError("The grader gave no verdict in time")
+
+
 def ask(client, args, prompt):
+    if args.model.startswith("chatgpt/"):
+        return ask_chatgpt(args, prompt)
     spent, dollars = dict.fromkeys(TOKENS, 0), 0
     for _ in range(ATTEMPTS):
         # No fallback model: every grade has to come from the same grader.
@@ -175,7 +210,8 @@ def main():
     ap.add_argument("--criterion", type=Path, metavar="FILE",
                     help=f"default: the one the agents were shown, or criteria/{CRITERION.name}")
     ap.add_argument("--out", type=Path, metavar="FILE", help="save the grade as JSON")
-    ap.add_argument("--model", default=MODEL, help=f"default {MODEL}")
+    ap.add_argument("--model", default=MODEL,
+                    help=f"default {MODEL}; chatgpt/MODEL uses an OpenAI model on the ChatGPT plan Pi is signed in to")
     ap.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"], help="default high")
     ap.add_argument("--key-file", type=Path, default=Path.home() / ".keys/anthropic.txt",
                     help="Anthropic API key, unless ANTHROPIC_API_KEY is set (default ~/.keys/anthropic.txt)")
@@ -187,7 +223,7 @@ def main():
         ap.error("--proposition is needed: the answers do not name it")
     given = args.criterion.read_text(encoding="utf-8") if args.criterion else None
     criterion = agreed(contestants, "criterion", given, "grading criterion") or CRITERION.read_text(encoding="utf-8").strip()
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY") or args.key_file.read_text().strip())
+    client = None if args.model.startswith("chatgpt/") else anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY") or args.key_file.read_text().strip())
     try:
         result = grade(client, args, criterion, proposition, contestants)
     except (GradingError, anthropic.APIError) as e:
