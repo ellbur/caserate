@@ -82,6 +82,7 @@ def summary(folder, sentences):
 
 
 def main():
+    global STRATEGIES
     argv, options = sys.argv[1:], []
     if "--" in argv:
         argv, options = argv[:argv.index("--")], argv[argv.index("--") + 1:]
@@ -90,11 +91,15 @@ def main():
     ap.add_argument("--sentences", type=Path, default=REPO / "grading/propositions.jsonl", metavar="FILE",
                     help="test sentences (default grading/propositions.jsonl)")
     ap.add_argument("--only", nargs="+", metavar="ID", help="IDs of the sentences to run (default all in the file)")
+    ap.add_argument("--strategies", nargs="+", choices=STRATEGIES, default=STRATEGIES, metavar="NAME",
+                    help=f"which to run and compare (default all: {' '.join(STRATEGIES)})")
+    ap.add_argument("--no-grading", action="store_true", help="only run the agents, to grade later or with grading/grade_batch.py")
     ap.add_argument("--jobs", type=int, default=10, help="how many runs or gradings at once (default 10)")
     ap.add_argument("--grader", default="claude-haiku-5-5", metavar="MODEL",
                     help="model that grades (default claude-haiku-5-5; chatgpt/gpt-6.1-terra is better and uses the ChatGPT plan)")
     ap.add_argument("--summary", action="store_true", help="only print the summary of what is there")
     args = ap.parse_args(argv)
+    STRATEGIES = args.strategies
     sentences = [json.loads(line) for line in args.sentences.read_text().splitlines()]
     if args.only:
         if unknown := set(args.only) - {s["id"] for s in sentences}:
@@ -104,9 +109,10 @@ def main():
     if not args.summary:
         with ThreadPoolExecutor(args.jobs) as pool:
             list(pool.map(lambda job: run_agent(folder, *job, options), [(x, s) for x in sentences for s in STRATEGIES]))
-            list(pool.map(lambda job: grade(folder, *job, args.grader), [
-                (x, a, b) for a, b in combinations(STRATEGIES, 2) for x in sentences  # one pair of strategies at a time
-                if all((r := read(folder / x["id"] / s / "result.json")) and r["ended"] not in ("error", "timeout") for s in (a, b))]))
+            if not args.no_grading:
+                list(pool.map(lambda job: grade(folder, *job, args.grader), [
+                    (x, a, b) for a, b in combinations(STRATEGIES, 2) for x in sentences  # one pair of strategies at a time
+                    if all((r := read(folder / x["id"] / s / "result.json")) and r["ended"] not in ("error", "timeout") for s in (a, b))]))
     summary(folder, sentences)
 
 

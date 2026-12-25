@@ -13,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grade as g
+import grade_batch
 
 SANTANA = {"case_id": "mass-465-0270-01", "citation": "Commonwealth v. Santana, 465 Mass. 270, 283 (2013)", "parenthetical": "x"}
 GONZALEZ = {"case_id": "mass-469-0410-01", "citation": "Commonwealth v. Gonzalez, 469 Mass. 410, 418 (2014)", "parenthetical": None}
@@ -21,17 +22,17 @@ FOUND = "it should not have been admitted. See Commonwealth v. Beneche"
 
 
 class Client:
-    """Answers each request with choose(prompt), which returns 1 or 2, or a stop reason."""
+    """Answers each request with choose(prompt), which returns 0, 1 or 2, or a stop reason."""
     def __init__(self, choose):
         self.choose, self.prompts, self.messages = choose, [], self
 
     def stream(self, messages, **_):
         self.prompts.append(prompt := messages[0]["content"])
         choice = self.choose(prompt)
-        side = {"passage": FOUND, "assessment": ""}
+        side = {"passage": FOUND, "assessment": "", "support": "partly"}
         text = json.dumps({"citation_1": side, "citation_2": side, "reason": "", "better": choice})
         reply = types.SimpleNamespace(
-            stop_reason="end_turn" if choice in (1, 2) else choice, model="m",
+            stop_reason="end_turn" if choice in (0, 1, 2) else choice, model="m",
             content=[types.SimpleNamespace(type="text", text=text)], usage=types.SimpleNamespace(**dict.fromkeys(g.TOKENS, 1)))
         return contextlib.nullcontext(types.SimpleNamespace(get_final_message=lambda: reply))
 
@@ -53,6 +54,72 @@ class Test(unittest.TestCase):
         for position in 1, 2:
             result, _ = play(lambda p: position)
             self.assertEqual((result["winner"], result["decided_by"]), ("tie", "readings disagree"))
+
+    def test_neither_better(self):
+        result, _ = play(lambda p: 0)
+        self.assertEqual((result["winner"], result["decided_by"]), ("tie", "neither better"))
+        result, _ = play(lambda p: 1 if p.index("Santana") < p.index("Gonzalez") else 0)
+        self.assertEqual((result["winner"], result["decided_by"]), ("tie", "readings disagree"))
+
+    def test_appeal_and_later_decision_are_one_case(self):
+        self.assertTrue(g.same_case("mass-app-ct-85-0067-01", "mass-472-1012-01"))   # Commerce Insurance v. Gentile
+        self.assertTrue(g.same_case("mass-472-1012-01", "mass-app-ct-85-0067-01"))
+        self.assertFalse(g.same_case("mass-app-ct-62-0610-01", "mass-472-0355-01"))
+        self.assertFalse(g.same_case(SANTANA["case_id"], GONZALEZ["case_id"]))
+
+    def test_batch(self):
+        """Two pairs of different cases and one of the same case; one reading fails the first time."""
+        with tempfile.TemporaryDirectory() as folder:
+            folder, fail = Path(folder), {"p2_1"}
+            sentences = folder / "sentences.jsonl"
+            sentences.write_text("".join(json.dumps({"id": f"p{n}", "proposition": f"P{n}"}) + "\n" for n in (1, 2, 3, 4)))
+            for n, b in (1, GONZALEZ), (2, GONZALEZ), (3, SANTANA), (4, GONZALEZ):
+                for name, answer in ("x", SANTANA), ("y", b):
+                    (folder / f"p{n}" / name).mkdir(parents=True)
+                    (folder / f"p{n}" / name / "result.json").write_text(json.dumps(
+                        {"answer": answer, "strategy": name, "proposition": f"P{n}", "grading_prompt": "C"}))
+            sent = []
+
+            def results(_):
+                for r in sent[-1]:
+                    first = r["params"]["messages"][0]["content"].index("Santana, 465") < r["params"]["messages"][0]["content"].index("Gonzalez, 469 Mass. 410, 418")
+                    side = {"passage": FOUND, "assessment": "", "support": "partly"}
+                    text = json.dumps({"citation_1": side, "citation_2": side, "reason": "", "better": 1 if first else 2})
+                    result = ({"type": "errored", "error": {}} if r["custom_id"] in fail else {"type": "succeeded", "message": {
+                        "model": "m", "stop_reason": "end_turn", "content": [{"type": "text", "text": text}],
+                        "usage": {"input_tokens": 1000000, "output_tokens": 0}}})
+                    yield types.SimpleNamespace(to_json=lambda indent, r=r, result=result: json.dumps({"custom_id": r["custom_id"], "result": result}))
+
+            def create(requests):
+                sent.append(requests)
+                return types.SimpleNamespace(id=f"b{len(sent)}")
+
+            batches = types.SimpleNamespace(create=create, results=results, retrieve=lambda _: types.SimpleNamespace(processing_status="ended"))
+            client = types.SimpleNamespace(messages=types.SimpleNamespace(batches=batches))
+
+            def run(*more):
+                argv = ["x", str(folder), "x", "y", "--sentences", str(sentences), "--limit", "2", *more]
+                with mock.patch.object(sys, "argv", argv), mock.patch.object(grade_batch.anthropic, "Anthropic", lambda **_: client), \
+                        mock.patch.dict(os.environ, ANTHROPIC_API_KEY="x"), contextlib.redirect_stdout(None):
+                    grade_batch.main()
+
+            with self.assertRaises(SystemExit):
+                run("--max-cost", "0.001")
+            run("--max-cost", "9", "--dry-run")
+            self.assertEqual(sent, [])
+            run("--max-cost", "9")
+            self.assertEqual([r["custom_id"] for r in sent[0]], ["p1_0", "p1_1", "p2_0", "p2_1"])
+            run("--max-cost", "9")
+            one = json.loads((folder / "p1/grade-x-y.json").read_text())
+            self.assertEqual((one["winner"], one["decided_by"], one["cost_usd"]), ("a", "both readings", 4))  # half of $8
+            self.assertEqual(json.loads((folder / "p3/grade-x-y.json").read_text())["decided_by"], "same case")
+            self.assertFalse((folder / "p2/grade-x-y.json").exists())
+            fail.clear()
+            run("--max-cost", "9")
+            self.assertEqual([r["custom_id"] for r in sent[1]], ["p2_0", "p2_1"])
+            run("--max-cost", "9")
+            self.assertTrue((folder / "p2/grade-x-y.json").exists())
+            self.assertFalse((folder / "p4/grade-x-y.json").exists())
 
     def test_prompt_holds_both_cases_in_full_and_swaps(self):
         _, prompts = play(lambda p: 1)
@@ -82,7 +149,7 @@ class Test(unittest.TestCase):
         """With a stand-in for Pi that checks what it is given."""
         with tempfile.TemporaryDirectory() as folder:
             pi = Path(folder) / "pi"
-            side = {"passage": FOUND, "assessment": ""}
+            side = {"passage": FOUND, "assessment": "", "support": "partly"}
             message = {"role": "assistant", "stopReason": "stop", "model": "gpt-x",
                        "usage": {"input": 5, "output": 6, "cacheRead": 7, "cacheWrite": 8, "cost": {"total": .5}}, "content": [
                            {"type": "text", "text": json.dumps({"citation_1": side, "citation_2": side, "reason": "", "better": 1})}]}

@@ -17,12 +17,24 @@ needs [uv](https://docs.astral.sh/uv/), and an Anthropic API key in `ANTHROPIC_A
   the case (`passage_found`), and prints a warning if not. This does not change the result.
 - The model is not told which strategy produced which answer, or that there are strategies.
 - If only one agent submitted an answer, that agent wins (`missing answer`).
+- The model may answer that neither is better. It also rates how far each case supports the proposition (`support`:
+  `squarely`, `mostly`, `partly`, `slightly` or `not`), which does not change the result.
+- An Appeals Court decision and the Supreme Judicial Court's later decision in it count as the same case.
 - If both cited the same case, it is a tie (`same case`), whatever their pin cites and parentheticals. The model is not
   asked in either of these situations.
 - If either reading fails, nothing is recorded. There is no fallback to another model.
 
-`winner` in the output is `a`, `b` or `tie`. `decided_by` says why: `both readings`, `readings disagree`, `same case` or
-`missing answer`.
+`winner` in the output is `a`, `b` or `tie`. `decided_by` says why: `both readings`, `readings disagree`,
+`neither better`, `same case` or `missing answer`.
+
+## A whole experiment at half price
+
+`grade_batch.py` grades one pair of strategies in an experiment through Anthropic's Batch API. Run the agents first:
+
+    python3 experiment.py NAME --sentences FILE --strategies keyword embeddings --no-grading -- --thinking high --grading-prompt grading/criteria/closest-authority.md
+    grading/grade_batch.py runs/NAME keyword embeddings --sentences FILE --limit 270 --max-cost 32 --dry-run
+
+It sends nothing if its estimate is over `--max-cost`. Run it again to fetch the verdicts.
 
 ## Criteria
 
@@ -62,10 +74,12 @@ is for the closest authority. It has no reference answers. Two sources, neither 
 - `decided_elsewhere`: courts in other states deciding a question of first impression there, from a sample of volumes of
   the Caselaw Access Project. Whether Massachusetts has decided the point was not checked.
 
-`criteria/closest-authority.md` is a draft criterion for them. It prefers the closest authority and counts it against a
-citation if it overstates the support.
+`criteria/closest-authority.md` is a draft criterion for them. It prefers the closest authority. A parenthetical is only a pointer to support
+that might be missed: its wording is not judged. Before 2026-12-25 the criterion counted its honesty for or against the
+citation, and the graders in the table below used that version.
 
-`make_marginal.py` writes more of them from the points `candidates.py` samples. Each point gives two sentences:
+`make_marginal.py` writes more of them from the points `candidates.py` samples. Points take turns giving one of two kinds,
+or give both with `--both`:
 
 - `special_case`: the point applied to a specific situation the corpus may not have
 - `stretch`: the point pushed a little further than the case goes

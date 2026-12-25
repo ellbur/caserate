@@ -5,10 +5,10 @@
 # ///
 """Make marginally supported test sentences from points that judges in the corpus have cited cases for.
 
-    grading/make_marginal.py --count 20 --seed 2 --out grading/propositions-made.jsonl
+    grading/make_marginal.py --count 20 --seed 4 --skip grading/propositions-made.jsonl --out FILE
 
-Each point gives two sentences: a special case of it that the corpus may not have, and a version that goes a
-little further than it. No search index is used. It spends money on the Anthropic key.
+Each point gives one sentence, by turns a special case of it that the corpus may not have, and a version that goes
+a little further than it. No search index is used. It spends money on the Anthropic key.
 """
 import argparse, json, os, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -65,7 +65,9 @@ def write(client, args, c):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--count", type=int, default=20, help="points to use; each gives two sentences (default 20)")
+    ap.add_argument("--count", type=int, default=20, help="sentences to make (default 20)")
+    ap.add_argument("--both", action="store_true", help="make both kinds of sentence from each point, so twice as many")
+    ap.add_argument("--skip", type=Path, nargs="*", default=[], metavar="FILE", help="earlier output, whose points are not used again")
     ap.add_argument("--seed", type=int, default=2, help="another seed gives other points (default 2)")
     ap.add_argument("--most", type=int, default=3, help="most opinions in the corpus that may cite the case (default 3)")
     ap.add_argument("--model", default="claude-sonnet-5-6", help="claude-haiku-5-5 is a tenth of the price but its sentences are worse")
@@ -74,24 +76,24 @@ def main():
     ap.add_argument("--key-file", type=Path, default=Path.home() / ".keys/anthropic.txt")
     args = ap.parse_args()
     client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY") or args.key_file.read_text().strip())
-    made, spent, read = [], 0, 0
-    points = iter(sample(CORPUS, args.most, args.seed)[0])
-    with ThreadPoolExecutor(8) as pool:
-        while len(made) < args.count and (batch := [c for _, c in zip(range(16), points)]):
+    skip = {json.loads(line)[k] for f in args.skip for line in f.read_text().splitlines() for k in ("point_case", "cited_in")}
+    points = (c for c in sample(CORPUS, args.most, args.seed)[0] if not {c["to"], c["source"]} & skip)
+    made, spent, seen = 0, 0, 0
+    with ThreadPoolExecutor(8) as pool, open(args.out, "x", encoding="utf-8") as f:
+        while made < args.count and (batch := [c for _, c in zip(range(16), points)]):
             for c, (got, dollars) in zip(batch, pool.map(lambda c: write(client, args, c), batch)):
                 spent += dollars
-                if len(made) < args.count:
-                    read += 1
-                    if got and got["usable"]:
-                        made.append((c, got))
-    with open(args.out, "w", encoding="utf-8") as f:
-        for n, (c, got) in enumerate(made, 1):
-            for method in ("special_case", "stretch"):
-                f.write(json.dumps({
-                    "id": f"s{args.seed}-{n:03}-{method.split('_')[0]}", "proposition": got[method], "method": method,
-                    "point": got["point"], "point_case": c["to"], "point_page": c["page"], "cited_in": c["source"],
-                    "written_by": args.model}, ensure_ascii=False) + "\n")
-    print(f"{len(made)} points used of {read} read, {2 * len(made)} sentences in {args.out}, ${spent:.3f}")
+                if made == args.count or not got or not got["usable"]:
+                    seen += made < args.count
+                    continue
+                seen, made = seen + 1, made + 1
+                for method in ("special_case", "stretch") if args.both else (("stretch", "special_case")[made % 2],):
+                    f.write(json.dumps({
+                        "id": f"s{args.seed}-{made:03}-{method.split('_')[0]}", "proposition": got[method], "method": method,
+                        "point": got["point"], "point_case": c["to"], "point_page": c["page"], "cited_in": c["source"],
+                        "written_by": args.model}, ensure_ascii=False) + "\n")
+            f.flush()
+    print(f"{made} points used of {seen} read, sentences in {args.out}, ${spent:.3f}")
 
 
 if __name__ == "__main__":
