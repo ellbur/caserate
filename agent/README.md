@@ -56,6 +56,12 @@ Each run makes a folder in `runs/`, which is not committed:
 
     python3 experiment.py NAME     # from the top folder: every strategy on every test sentence, then every pair graded
 
+## How the agents searched
+
+    python3 agent/survey.py runs/NAME     # sorts each run by approach and counts its moves; free, only reads
+
+`--help` defines the categories. `--json` lists the searches behind each one.
+
 ## Testing
 
     python3 agent/test.py     # real Pi and sandbox, stand-in for the Anthropic API; free
