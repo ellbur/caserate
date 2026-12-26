@@ -60,6 +60,14 @@ Each run makes a folder in `runs/`, which is not committed:
 
     python3 experiment.py NAME     # from the top folder: every strategy on every test sentence, then every pair graded
 
+## An experiment without a grader
+
+    python3 planted.py NAME --sentences FILE --max-cost 5 -- --thinking high --grading-prompt grading/criteria/closest-authority.md
+
+Where the agents with two indices cite different cases, each runs again with the other's case planted in its results. Switching
+to it is a sign that its index missed something. `--help` explains the tiers, and `plant.py` how a case is planted.
+A planted run adds `plant.json` (where the case was put) to its folder.
+
 ## How the agents searched
 
     python3 agent/survey.py runs/NAME     # sorts each run by approach and counts its moves; free, only reads

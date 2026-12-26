@@ -9,14 +9,16 @@
    more with nothing planted, which shows how often a second try finds that case by itself.
 
 Taking the planted case counts as a miss of the index, by what its first run had shown the agent:
-    strong   the case was never in its results
-    weak     it was, with a different snippet, and the agent did not open it
-    chance   the agent had opened it, or seen at least 80% of the same snippet. Reported, but not a miss.
+    strong   the case was never in its results: not in its first run, nor in its first search or the repeat run after that
+    weak     it was, but with a different snippet, and the agent did not read the part that matters
+    chance   it was, and the agent had read that part, in a snippet or in the opinion. Reported, but not a miss.
+The part that matters is what the other agent's snippet shows of the pages it cited, or the whole snippet if it shows
+none of them. An agent has read it if half of it, counted in runs of five words, was in anything it saw.
 
 Results go to runs/NAME/<sentence id>/. Run it again with the same name to finish an interrupted experiment.
 It spends money on the Anthropic key.
 """
-import argparse, json, sys
+import argparse, json, re, sys
 from concurrent.futures import ThreadPoolExecutor
 from math import comb
 from pathlib import Path
@@ -27,7 +29,7 @@ sys.path[:0] = [str(REPO / "agent"), str(REPO / "corpus")]
 import plant
 from cases import same_case
 
-SAME = 0.8
+HAD = 0.5  # share of the part that matters, by runs of five words
 TIERS = ("strong", "weak", "chance")
 
 
@@ -36,15 +38,24 @@ def cited(run):
     return result["answer"]["case_id"] if result and result["answer"] and result["ended"] not in ("error", "timeout") else None
 
 
-def tier(run, case_id, snippet):
-    """What an agent's own searches had shown it of a case it did not cite."""
-    listed = {c for c in plant.listed(run) if same_case(c, case_id)}
-    if any(same_case(c, case_id) for c in read(run / "result.json")["cases_opened"]):
-        return "chance"
-    if not listed:
-        return "strong"
-    seen = [p for _, output in plant.turns(run) for passages in plant.shown(output, case_id) for p in passages]
-    return "chance" if seen and plant.overlap(snippet, seen) >= SAME else "weak"
+def cited_part(donor, snippet):
+    """The passages of the other agent's snippet that are on the pages it cited, or the whole snippet if none are."""
+    pins = [(int(a), int(b or a)) for a, b in re.findall(
+        r"(?<!n\.)\b(\d+)(?:-(\d+))?", str(read(donor / "result.json")["answer"]["pin_cite"] or ""))]
+    kept = []
+    for p in snippet:
+        pages = [int(n) for n in [p["page"], *re.findall(r"\[\*(\w+)\]", p["text"])] if str(n).isdigit()]
+        if pages and any(a <= max(pages) and b >= min(pages) for a, b in pins):
+            kept.append(p)
+    return kept or snippet
+
+
+def tier(run, donor, case_id, snippet):
+    """What an agent's first run had shown it of the case it did not cite, and how much it had read of the part that matters."""
+    read_text = [{"text": output} for _, output in plant.turns(run)]
+    had = plant.overlap(cited_part(donor, snippet), read_text)
+    met = any(same_case(c, case_id) for c in plant.listed(run) | set(read(run / "result.json")["cases_opened"]))
+    return "strong" if not met else "chance" if had >= HAD else "weak", had
 
 
 def prepare(here, host, donor):
@@ -55,8 +66,7 @@ def prepare(here, host, donor):
     case_id = cited(here / donor)
     if not (snippet := plant.snippet_seen(here / donor, case_id)):
         return "the other agent never saw a snippet of its case"
-    out.write_text(json.dumps({"case_id": case_id, "passages": snippet, "seed": f"{here.name} {host} {donor}",
-                               "tier": tier(here / host, case_id, snippet)}, ensure_ascii=False, indent=1) + "\n")
+    out.write_text(json.dumps({"case_id": case_id, "passages": snippet, "seed": f"{here.name} {host} {donor}"}, ensure_ascii=False, indent=1) + "\n")
 
 
 def spent(folder):
@@ -70,10 +80,14 @@ def outcome(here, host, donor):
         return None
     did = lambda c: "none" if not c else "took" if same_case(c, spec["case_id"]) else \
         "stayed" if same_case(c, cited(here / host)) else "third"
-    placed = result["plant"]["placed"]
+    placed, again = result["plant"]["placed"], here / f"{host}-again"
+    level, had = tier(here / host, here / donor, spec["case_id"], spec["passages"])
+    # A case that a second unplanted search does bring up was missed by luck, not by the index.
+    if level == "strong" and (placed and placed["how"] != "planted" or (again / "result.json").exists() and
+                              any(same_case(c, spec["case_id"]) for c in plant.listed(again))):
+        level = "weak"
     seen = placed and any(spec["case_id"] in output for _, output in plant.turns(run))
-    again = here / f"{host}-again"
-    return {"tier": spec["tier"], "did": did(cited(run)) if seen else "unseen", "placed": placed,
+    return {"tier": level, "did": did(cited(run)) if seen else "unseen", "placed": placed, "had": had,
             "again": did(cited(again)) if (again / "result.json").exists() else None}
 
 
@@ -92,7 +106,7 @@ def summary(folder, sentences, pair):
     for name, by_host in found.items():
         for host, o in by_host.items():
             print(f"{name:<34} {host:<11} " + (
-                f"{o['tier']:<7} {mark.get(o['did'], o['did']):<10} rank {o['placed']['rank']}/{o['placed']['of']}"
+                f"{o['tier']:<7} had {o['had']:4.0%}  {mark.get(o['did'], o['did']):<10} rank {o['placed']['rank']}/{o['placed']['of']}"
                 f"{' (already listed)' if o['placed']['how'] != 'planted' else ''}; again: {mark.get(o['again'], o['again'])}"
                 if o and o["placed"] else "nothing planted"))
     misses = {h: 0 for h in pair}
@@ -125,8 +139,8 @@ def main():
     ap.add_argument("--only", nargs="+", metavar="ID")
     ap.add_argument("--pair", nargs=2, choices=STRATEGIES, default=["keyword", "embeddings"], metavar="NAME")
     ap.add_argument("--no-again", action="store_true", help="skip the second runs with nothing planted")
-    ap.add_argument("--jobs", type=int, default=10, help="how many runs at once (default 10)")
-    ap.add_argument("--max-cost", type=float, default=5, help="start no more runs once the folder's runs cost this much (default $5)")
+    ap.add_argument("--jobs", type=int, default=10, help="how many sentences at once (default 10)")
+    ap.add_argument("--max-cost", type=float, default=5, help="start no more sentences once the folder's runs cost this much (default $5)")
     ap.add_argument("--summary", action="store_true", help="only print the summary of what is there")
     args = ap.parse_args(argv)
     sentences = [json.loads(line) for line in args.sentences.read_text().splitlines()]
@@ -134,32 +148,29 @@ def main():
         sentences = [s for s in sentences if s["id"] in args.only]
     folder = REPO / "runs" / args.name
 
-    def go(jobs):
-        def one(job):
-            if spent(folder) < args.max_cost:
-                sentence, strategy, extra, name = job
-                run_agent(folder, sentence, strategy, options + extra, name)
-        with ThreadPoolExecutor(args.jobs) as pool:
-            list(pool.map(one, jobs))
-
-    if not args.summary:
-        go([(s, x, [], None) for s in sentences for x in args.pair])
-        jobs = []
-        for s in sentences:
-            here = folder / s["id"]
-            cases = [cited(here / x) for x in args.pair]
-            if not all(cases) or same_case(*cases):
-                continue
+    def work(s):
+        """Everything for one sentence, so that reaching --max-cost leaves none half done."""
+        if spent(folder) >= args.max_cost:
+            return False
+        here = folder / s["id"]
+        for strategy in args.pair:
+            run_agent(folder, s, strategy, options)
+        cases = [cited(here / x) for x in args.pair]
+        if all(cases) and not same_case(*cases):
             for host, donor in (args.pair, args.pair[::-1]):
                 if problem := prepare(here, host, donor):
                     print(f"{s['id']} {host}: {problem}")
                     continue
-                jobs.append((s, host, ["--plant", str(here / f"plant-{host}-{donor}.json")], f"{host}+{donor}"))
+                run_agent(folder, s, host, options + ["--plant", str(here / f"plant-{host}-{donor}.json")], f"{host}+{donor}")
                 if not args.no_again:
-                    jobs.append((s, host, [], f"{host}-again"))
-        go(jobs)
-        if spent(folder) >= args.max_cost:
-            print(f"Stopped at --max-cost ${args.max_cost:.2f}")
+                    run_agent(folder, s, host, options, f"{host}-again")
+        return True
+
+    if not args.summary:
+        with ThreadPoolExecutor(args.jobs) as pool:
+            done = list(pool.map(work, sentences))
+        if not all(done):
+            print(f"Stopped at --max-cost ${args.max_cost:.2f} with {done.count(False)} sentences not started")
     summary(folder, sentences, args.pair)
 
 
