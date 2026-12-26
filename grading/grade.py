@@ -19,6 +19,9 @@ from pathlib import Path
 
 import anthropic
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "corpus"))
+from cases import same_case
+
 HERE = Path(__file__).resolve().parent
 CORPUS = HERE.parent / "corpus/mass"
 GET_CASE = HERE.parent / "tools/get-case"
@@ -71,26 +74,6 @@ def case_text(case_id):
     if p.returncode:
         raise GradingError(p.stderr.strip())
     return p.stdout
-
-
-def same_case(a, b):
-    """Whether two case IDs are one case, or an appeal and the Supreme Judicial Court's later decision in it."""
-    if a == b:
-        return True
-    if ("app-ct" in a) == ("app-ct" in b):
-        return False
-    lower, high = (a, b) if "app-ct" in a else (b, a)
-    with open(CORPUS / "cases.jsonl", encoding="utf-8") as f:
-        cases = {c["id"]: c for c in map(json.loads, f) if c["id"] in (a, b)}
-    lower, high = cases[lower], cases[high]
-    if lower["name"].lower() != high["name"].lower() or not 0 <= int(high["date"][:4]) - int(lower["date"][:4]) <= 3:
-        return False
-    text = (CORPUS / "text" / f"{high['id']}.txt").read_text(encoding="utf-8")
-    at = text.find(lower["citation"])
-    # Two cases can share a name such as Commonwealth v. Smith. A review of the earlier one cites it, and either
-    # has the same full title or says that the Appeals Court decided it.
-    return at >= 0 and (lower["full_name"].lower() == high["full_name"].lower()
-                        or bool(re.search(r"Appeals Court|S\.\s?C\.", text[max(0, at - 250):at + 200])))
 
 
 def as_cited(answer):

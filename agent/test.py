@@ -7,9 +7,16 @@ import json, subprocess, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import plant
+
 HERE = Path(__file__).resolve().parent
 KEY = "sk-test-stand-in-key"
 SUBMIT = "submit-answer mass-462-0096-01 'Commonwealth v. Dotson, 462 Mass. 96, 99-100 (2012)'"
+
+
+SNIPPET = {"case_id": "mass-app-ct-60-0416-01", "seed": "a", "passages": [
+    {"page": "417", "section": "majority", "text": "THE BORROWED\nSNIPPET"},
+    {"page": "419", "section": "footnote 4", "text": "SECOND [*420] PART"}]}
 
 
 def play(turns, limit=100_000, extra=()):
@@ -67,7 +74,8 @@ def play(turns, limit=100_000, extra=()):
                 "stderr": (d / "out/stderr.txt").read_text(),
                 "outputs": [text(e["message"]) for e in entries if e["type"] == "message" and e["message"]["role"] == "toolResult"],
                 "notices": [text(e) for e in entries if e["type"] == "custom_message"],
-                "log": lines(d / "out/commands.jsonl")}
+                "log": lines(d / "out/commands.jsonl"),
+                "snippet": plant.snippet_seen(d / "out", SNIPPET["case_id"])}
 
 
 def text(message):
@@ -154,6 +162,57 @@ class Test(unittest.TestCase):
                   (SUBMIT, 3100), (None, 3200)], extra=["--max-cases", "1"])
         self.assertEqual(r["result"]["cases_opened"], ["mass-462-0096-01"])
         self.assertIn("most allowed", r["outputs"][0])
+
+    def test_plant(self):
+        case = plant.cases.load(SNIPPET["case_id"])[0]
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            f.write(json.dumps(SNIPPET))
+            f.flush()
+            q = "keyword-search 'NEAR(flight \"reasonable suspicion\", 25)'"
+            by_name = f"keyword-search 'name:\"{case['name'].split(' v. ')[-1]}\"' -n 50 --passages 1"
+            r = play([("keyword-search zzzzqqq", 3000), (q + " -n 5", 3100), (q + " -n 5 --offset 5", 3200), (q + " -n 10", 3300),
+                      (by_name, 3400), (f"get-case {case['id']} | head -1", 3500), (by_name, 3600), (SUBMIT, 3700), (None, 3800)],
+                     extra=["--plant", f.name])
+            plain = play([(q + " -n 10", 3000), (SUBMIT, 3100), (None, 3200)])["outputs"][0]
+        out, placed = r["outputs"], r["result"]["plant"]["placed"]
+        self.assertIn("0 matching", out[0])
+        self.assertEqual((placed["how"], placed["search"], placed["of"]), ("planted", 2, 5))
+        self.assertIn(f"\n{placed['rank']}. {case['name']}, {case['citation']} ({case['date'][:4]})  [{case['id']}]\n"
+                      "   p. 417: THE BORROWED SNIPPET\n   p. 419 (footnote 4): SECOND [*420] PART\n", out[1])
+        ids = lambda text: plant.re.findall(r"^\d+\. .*\[(\S+)\]$", text, plant.re.M)
+        self.assertEqual(ids(out[1]) + ids(out[2]), ids(out[3]))  # paging agrees with one longer page
+        self.assertEqual([i for i in ids(out[3]) if i != case["id"]], ids(plain)[:9])
+        self.assertIn("BORROWED", out[4])  # listed anyway: only the snippet changes
+        self.assertNotIn("BORROWED", out[6])  # it has read the case by now
+        self.assertEqual(r["snippet"][0]["text"], "THE BORROWED SNIPPET")
+        self.assertIn(case["id"], r["log"][1]["cases"])
+
+    def test_rendering_is_the_same(self):
+        """A search the plant does not touch looks exactly as the command prints it."""
+        for command, args in (("keyword-search", ["negligen* AND ice", "-n", "4"]), ("keyword-search", ["name:dotson"]),
+                              ("keyword-search", ["Ferrara", "--passages", "0"]), ("keyword-search", ["zzzzq"]),
+                              ("keyword-search", ["a AND", "-n", "4"]), ("keyword-search", ["--help"]), ("keyword-search", ["a", "b"]),
+                              ("embeddings-search", ["slip on ice", "-n", "6"]), ("embeddings-search", ["slip on ice", "--json", "-n", "2"])):
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as d:
+                run = lambda c, a: (lambda p: (p.returncode, p.stdout, p.stderr))(
+                    subprocess.run([HERE.parent / "tools" / c, *a], capture_output=True, text=True))
+                planted = plant.Plant(SNIPPET, run, Path(d) / "x")
+                planted.placed = {"how": "planted"}
+                # The embedding service's answers vary in the last digits, which can add or drop a passage.
+                for _ in range(8 if command == "embeddings-search" else 1):
+                    if (mine := planted.search(command, args, True)) == (real := run(command, args)):
+                        break
+                self.assertEqual(mine, real)
+
+    def test_plant_already_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            result = lambda i, cid: {"rank": i, "id": cid, "name": "N", "citation": "C", "date": "2000", "score": 1, "passages": []}
+            run = lambda c, a: (0, json.dumps({"total": 9, "results": [result(1, "x"), result(2, SNIPPET["case_id"])]}), "")
+            planted = plant.Plant(SNIPPET, run, Path(d) / "x")
+            _, out, _ = planted.search("embeddings-search", ["q", "-n", "2"], False)
+            self.assertIn("\n2. N, C (2000)  [mass-app-ct-60-0416-01]\n   p. 417: THE BORROWED\n      SNIPPET\n", out)
+            self.assertEqual(planted.placed, {"how": "already listed", "search": 1, "rank": 2, "of": 2})
+            self.assertEqual(next(plant.shown(out, SNIPPET["case_id"]))[0]["text"], "THE BORROWED\nSNIPPET")
 
 
 if __name__ == "__main__":

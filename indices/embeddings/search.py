@@ -101,10 +101,10 @@ def main():
     except embed.EmbeddingError as e:
         sys.exit(f"Could not embed the query: {e}")
     results = index.search(vector, args.limit, args.offset, args.passages)
-    if args.json:
-        print(json.dumps({"results": results}, ensure_ascii=False, indent=1))
-        return
     total = len(set(index.case_of.tolist()))
+    if args.json:
+        print(json.dumps({"total": total, "results": results}, ensure_ascii=False, indent=1))
+        return
     print(f"Closest of {total} cases, showing {results[0]['rank']}-{results[-1]['rank']}" if results else "No more cases")
     for r in results:
         print(f"\n{r['rank']}. {r['name']}, {r['citation']} ({r['date'][:4]})  [{r['id']}]")

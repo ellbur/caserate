@@ -7,6 +7,8 @@ import argparse, json, os, re, shutil, signal, socketserver, subprocess, sys, te
 from datetime import datetime
 from pathlib import Path
 
+from plant import Plant
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 TOOLS = REPO / "tools"
@@ -23,12 +25,23 @@ class Broker(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     """Runs the commands for the agent, whose sandbox has no access to the corpus, the indices or any key."""
     daemon_threads = True
 
-    def __init__(self, path, commands, max_cases, answer, log):
+    def __init__(self, path, commands, max_cases, answer, log, plant=None):
         self.commands, self.max_cases, self.log = commands, max_cases, log
         self.env = {"PATH": "/usr/bin:/bin", "HOME": os.environ["HOME"], "LANG": "C.UTF-8", "COLUMNS": "100",
                     "CASERATE_ANSWER": str(answer)}
         self.opened, self.lock, self.start = set(), threading.Lock(), time.time()
+        self.plant = Plant(plant, self.execute, log.with_name("plant.json")) if plant else None
         super().__init__(str(path), Handler)
+
+    def execute(self, command, args):
+        try:
+            p = subprocess.run([TOOLS / command, *args], env=self.env, cwd="/", stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=COMMAND_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return 124, "", f"{command}: timed out\n"
+        except (OSError, ValueError) as e:
+            return 1, "", f"{command}: {e}\n"
+        return p.returncode, p.stdout, p.stderr
 
     def run(self, command, args):
         if command not in self.commands:
@@ -40,17 +53,13 @@ class Broker(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         with self.lock:
             if case and case not in self.opened and len(self.opened) >= self.max_cases:
                 return 1, "", f"You have already opened {self.max_cases} different cases, which is the most allowed.\n"
-        try:
-            p = subprocess.run([TOOLS / command, *args], env=self.env, cwd="/", stdin=subprocess.DEVNULL,
-                               capture_output=True, text=True, timeout=COMMAND_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            return 124, "", f"{command}: timed out\n"
-        except (OSError, ValueError) as e:
-            return 1, "", f"{command}: {e}\n"
-        if case and p.returncode == 0:
+        if self.plant and command.endswith("-search"):
+            return self.plant.search(command, args, self.plant.case["id"] in self.opened)
+        code, out, err = self.execute(command, args)
+        if case and code == 0:
             with self.lock:
                 self.opened.add(case)
-        return p.returncode, p.stdout, p.stderr
+        return code, out, err
 
 
 class Handler(socketserver.StreamRequestHandler):
@@ -62,7 +71,7 @@ class Handler(socketserver.StreamRequestHandler):
         with broker.lock, open(broker.log, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": round(began - broker.start, 1), "seconds": round(time.time() - began, 2),
                                 **request, "code": code, "chars": len(out), "stderr": err[:500],
-                                "cases": list(dict.fromkeys(re.findall(r"\b[a-z][a-z-]*-\d{3}-\d{4}-\d\d\b", out)))},
+                                "cases": list(dict.fromkeys(re.findall(r"\b[a-z][a-z-]*-\d+-\d{4}-\d\d\b", out)))},
                                ensure_ascii=False) + "\n")
         self.wfile.write(json.dumps({"code": code, "stdout": out, "stderr": err}).encode() + b"\n")
 
@@ -116,7 +125,8 @@ def run(args, out):
         (box / "bin" / c).chmod(0o755)
     (box / "pi/settings.json").write_text(json.dumps({"compaction": {"enabled": False}, "cacheWarming": "off"}))
     answer, status = out / "answer.json", out / "status.json"
-    broker = Broker(box / "run/socket", commands, args.max_cases, answer, out / "commands.jsonl")
+    broker = Broker(box / "run/socket", commands, args.max_cases, answer, out / "commands.jsonl",
+                    json.loads(args.plant.read_text(encoding="utf-8")) if args.plant else None)
     threading.Thread(target=broker.serve_forever, daemon=True).start()
     try:
         grading_prompt = args.grading_prompt.read_text(encoding="utf-8")
@@ -180,6 +190,7 @@ def run(args, out):
             "model": args.model, "thinking": args.thinking, "context_limit": args.context_limit,
             "max_cases": args.max_cases, "answer": json.loads(answer.read_text()) if answer.exists() else None,
             "ended": ended, "error": error, "context_used": state.get("context_used"), "turns": turns,
+            "plant": args.plant and {**broker.plant.spec, "placed": broker.plant.placed},
             "cases_opened": sorted(broker.opened), "tokens": tokens, "cost_usd": round(cost, 5),
             "seconds": round(time.time() - began, 1)}
         (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -207,6 +218,8 @@ def main():
     ap.add_argument("--out", type=Path, help="folder to create for the results (default runs/<time>-<strategy>)")
     ap.add_argument("--key-file", type=Path,
                     help="API key, unless ANTHROPIC_API_KEY or HF_TOKEN is set (default ~/.keys/anthropic.txt or huggingface.txt)")
+    ap.add_argument("--plant", type=Path, metavar="FILE",
+                    help="put a case in the search results; written by planted.py (see agent/plant.py)")
     ap.add_argument("--dry-run", action="store_true", help="print the agent's prompt and stop")
     ap.add_argument("--base-url", help=argparse.SUPPRESS)  # for the tests' stand-in API
     args = ap.parse_args()

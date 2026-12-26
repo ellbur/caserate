@@ -20,8 +20,9 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def run_agent(folder, sentence, strategy, options):
-    out = folder / sentence["id"] / strategy
+def run_agent(folder, sentence, strategy, options, name=None):
+    name = name or strategy
+    out = folder / sentence["id"] / name
     old = read(out / "result.json")
     if old and old["ended"] not in ("error", "timeout"):
         return
@@ -30,7 +31,7 @@ def run_agent(folder, sentence, strategy, options):
     p = subprocess.run([sys.executable, REPO / "agent/run.py", "--strategy", strategy, "--out", out, *options,
                         "--", sentence["proposition"]], capture_output=True, text=True)
     result = read(out / "result.json")
-    print(f"{sentence['id']} {strategy}: " + (result["answer"]["citation"] if result and result["answer"]
+    print(f"{sentence['id']} {name}: " + (result["answer"]["citation"] if result and result["answer"]
                                               else f"no answer. {p.stderr[-300:]}"), flush=True)
 
 
