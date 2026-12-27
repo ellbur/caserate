@@ -1,11 +1,12 @@
 // Pi extension for a caserate run: puts the agent's shell in the sandbox and holds it to its context limit.
 import { createBashTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const { limit, sandbox, answer, status } = JSON.parse(process.env.CASERATE_RUN!);
 const STEP = 0.1; // report the remaining context each time this share of the limit is used
 const CHARS_PER_TOKEN = 3; // on the low side, so that estimates err towards too many tokens
 const RESERVE = Math.min(3000, limit * 0.1); // kept free of command output, for submitting
+const MOST = 150_000; // characters of output from one command
 const LAST_TURNS = 3; // turns allowed after the limit, for submitting only
 const REMINDERS = 2; // times to prompt an agent that stops without submitting
 
@@ -21,8 +22,8 @@ export default function (pi: ExtensionAPI) {
   let reminders = 0;
   let ended = "finished";
 
-  pi.registerTool(
-    createBashTool(process.cwd(), {
+  pi.registerTool({
+    ...(createBashTool(process.cwd(), {
       exposeSessionEnvironment: false,
       // Only PATH reaches bwrap, so the API key is not in any process the agent can see.
       spawnHook: ({ command, cwd }) => ({
@@ -30,8 +31,9 @@ export default function (pi: ExtensionAPI) {
         cwd,
         env: { PATH: "/usr/bin" },
       }),
-    }) as any,
-  );
+    }) as any),
+    description: "Execute a bash command in the current working directory. Returns stdout and stderr. Optionally provide a timeout in seconds.",
+  });
 
   pi.on("message_end", (event) => {
     const m = event.message as any;
@@ -50,11 +52,16 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("tool_result", (event) => {
     let text = event.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-    const room = Math.max(400, limit - RESERVE - used - pending) * CHARS_PER_TOKEN;
+    // Pi keeps only the last 50 KB, which would lose the best results of the first search. Put the rest back.
+    const full = (event.details as any)?.fullOutputPath;
+    const note = text.lastIndexOf("\n\n[Showing l");
+    if (full && note >= 0) text = readFileSync(full, "utf8").trimEnd() + text.slice(note).replace(/^\n\n\[[^\n]*\]/, "");
+    const context = Math.max(400, limit - RESERVE - used - pending) * CHARS_PER_TOKEN;
+    const room = Math.min(context, MOST);
     const cut = text.length > room;
-    if (cut) text = `${text.slice(0, room)}\n\n[Output cut here: the rest does not fit in your remaining context.]`;
+    if (cut) text = `${text.slice(0, room)}\n\n[Output cut here: ${room < context ? "it is over 150 KB" : "the rest does not fit in your remaining context"}.]`;
     pending += text.length / CHARS_PER_TOKEN;
-    if (cut) return { content: [{ type: "text", text }] };
+    if (cut || full) return { content: [{ type: "text", text }] };
   });
 
   pi.on("turn_end", (event, ctx) => {

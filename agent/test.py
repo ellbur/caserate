@@ -151,6 +151,13 @@ class Test(unittest.TestCase):
         self.assertIn("does not fit", r["outputs"][-2])
         self.assertLess(sum(map(len, r["outputs"][:4])) / 3, 16000)
 
+    def test_long_output_is_whole(self):
+        r = play([("seq 1 20000; echo oops >&2; exit 3", 3000), ("head -c 200000 /dev/zero | tr '\\0' x", 3100), (SUBMIT, 3200), (None, 3300)])
+        self.assertTrue(r["outputs"][0].startswith("1\n2\n3\n"), r["outputs"][0][:80])
+        self.assertIn("\n20000\noops\n\nCommand exited with code 3", r["outputs"][0])
+        self.assertNotIn("Showing lines", r["outputs"][0])
+        self.assertIn("over 150 KB", r["outputs"][1][-60:])
+
     def test_reminder(self):
         r = play([(None, 3000), (SUBMIT, 3100), (None, 3200)])
         self.assertIn("have not submitted", r["notices"][0])

@@ -27,6 +27,6 @@ You have a shell with no internet access. Your working folder is empty and is yo
 
 # Your limit
 
-You may use {limit} tokens of context. Everything in this conversation counts: these instructions, your thinking, your commands and everything they print. Nothing is removed as you go. A full opinion is often 5,000 to 15,000 tokens, so it can pay to save one to a file and read only the parts you need. Command output over 50 KB is cut.
+You may use {limit} tokens of context. Everything in this conversation counts: these instructions, your thinking, your commands and everything they print. Nothing is removed as you go. A full opinion is often 5,000 to 15,000 tokens, so it can pay to save one to a file and read only the parts you need. Command output over 150 KB is cut.
 
 You will be told how much is left as you go. When it runs out, the only thing you can still do is submit an answer, so submit one before then and improve on it if you have room. When you are satisfied with your answer, stop.
