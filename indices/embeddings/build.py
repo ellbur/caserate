@@ -6,7 +6,7 @@
 Covers the same text as the keyword index: the name of each case and its
 opinions. Each opinion is cut into passages, and each passage gets a vector.
 """
-import argparse, hashlib, importlib.util, json, os, re, sqlite3, sys
+import argparse, hashlib, importlib.util, json, os, sqlite3, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -17,7 +17,7 @@ import embed
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "corpus"))
 from cases import CORPUS
-MAX_WORDS = 250
+from passages import passages
 DIMS = 1024  # of 4096; finds cited cases about as well (see README) and searches faster
 BATCH = 32
 
@@ -27,10 +27,6 @@ CREATE TABLE passages(n INTEGER PRIMARY KEY, case_id TEXT, start INTEGER, sectio
 CREATE TABLE vectors(first INTEGER PRIMARY KEY, data BLOB);
 CREATE TABLE about(model TEXT, dims INTEGER, corpus TEXT);
 """
-ABBREVIATION = re.compile(
-    r"(?:\b(?:[A-Za-z]|vs|cf|[Ii]d|[Ss]ee|Mass|App|Ct|Supp|Stat|Const|amend|art|cl|cert|[Nn]os?|pp|par|Rev|Ed|Sess"
-    r"|Mr|Mrs|Ms|Dr|Jr|Sr|St|Inc|Co|Corp|Ltd|Ass'n|Dep't|Bd|Comm'n|Dist|Cir|Crim|Civ|Evid|Proc|Reg|Doc|Gen|Prof)"
-    r"|\d[a-z]{1,2})\.$")
 
 
 def keyword_build():
@@ -39,49 +35,6 @@ def keyword_build():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def words(text):
-    return len(text.split())
-
-
-def split_long(text, start, end):
-    """Cut a paragraph into roughly equal pieces of at most MAX_WORDS, at sentence ends where possible."""
-    if words(text[start:end]) <= MAX_WORDS:
-        return [(start, end)]
-    middle = (start + end) // 2
-    spaces = [m for m in re.finditer(r"\s+", text[start:end]) if 0 < m.start() and m.end() < end - start]
-    ends = [m for m in spaces
-            if re.search(r"[.?!][\"'”’)\]]*$", text[start:start + m.start()][-6:])
-            and re.match(r"[\"'“‘(\[]*[A-Z]", text[start + m.end():end][:4])
-            and not ABBREVIATION.search(text[start:start + m.start()][-12:])]
-    # Ignore sentence ends that would leave a sliver.
-    ends = [m for m in ends if (end - start) * .2 < m.start() < (end - start) * .8]
-    cut = min(ends or spaces, key=lambda m: abs(start + m.start() - middle))
-    return split_long(text, start, start + cut.start()) + split_long(text, start + cut.end(), end)
-
-
-def passages(text, sections):
-    """Cut a case into (start, end, section) passages: whole paragraphs, joined while they stay short.
-
-    A passage never mixes a majority with a dissent, or the opinion with a footnote.
-    """
-    found = []
-    bounds = sorted(sections) + [[len(text), None]]
-    for (start, section), (stop, _) in zip(bounds, bounds[1:]):
-        current = None
-        for m in re.finditer(r"[^\n]*\S", text[start:stop]):
-            lead = len(m[0]) - len(m[0].lstrip())
-            for a, b in split_long(text, start + m.start() + lead, start + m.end()):
-                if current and words(text[current[0]:b]) <= MAX_WORDS:
-                    current = (current[0], b)
-                else:
-                    if current:
-                        found.append((*current, section))
-                    current = (a, b)
-        if current:
-            found.append((*current, section))
-    return found
 
 
 def load_vectors(texts, cache_path):

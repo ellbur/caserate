@@ -178,13 +178,13 @@ class Test(unittest.TestCase):
         self.assertIn("0 matching", out[0])
         self.assertEqual((placed["how"], placed["search"], placed["of"]), ("planted", 2, 5))
         self.assertIn(f"\n{placed['rank']}. {case['name']}, {case['citation']} ({case['date'][:4]})  [{case['id']}]\n"
-                      "   p. 417: THE BORROWED SNIPPET\n   p. 419 (footnote 4): SECOND [*420] PART\n", out[1])
+                      "   p. 417: THE BORROWED\n      SNIPPET\n   p. 419 (footnote 4): SECOND [*420] PART\n", out[1])
         ids = lambda text: plant.re.findall(r"^\d+\. .*\[(\S+)\]$", text, plant.re.M)
         self.assertEqual(ids(out[1]) + ids(out[2]), ids(out[3]))  # paging agrees with one longer page
         self.assertEqual([i for i in ids(out[3]) if i != case["id"]], ids(plain)[:9])
         self.assertIn("BORROWED", out[4])  # listed anyway: only the snippet changes
         self.assertNotIn("BORROWED", out[6])  # it has read the case by now
-        self.assertEqual(r["snippet"][0]["text"], "THE BORROWED SNIPPET")
+        self.assertEqual(r["snippet"][0]["text"], "THE BORROWED\nSNIPPET")
         self.assertIn(case["id"], r["log"][1]["cases"])
 
     def test_rendering_is_the_same(self):

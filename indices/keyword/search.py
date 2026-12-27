@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "corpus"))
 from cases import CORPUS, label, paginate
+from passages import passages
 
 SYNTAX = """\
 query syntax (put the whole query in single quotes for the shell):
@@ -36,12 +37,11 @@ Put anything with punctuation in double quotes: "G. L. c. 272", "so-called", "§
 AND and NOT look at the whole case, so prefer NEAR or a phrase when words should
 appear together. Results are ranked by relevance (BM25), best first.
 
-In the excerpts, "p. 96" is the page an excerpt starts on, and [*97] marks where
+In the passages, "p. 96" is the page a passage starts on, and [*97] marks where
 page 97 begins. The marker is not part of the opinion. The code in brackets after each case is its case ID.
 """
 MARK, END = "\x01", "\x02"
-CONTEXT = 25  # words of context on each side of the hits
-SPAN = 350  # characters: hits this close together share an excerpt
+STRONG = 0.8  # share of the best passage's score that another passage of the case needs
 
 
 def clean(query):
@@ -65,49 +65,24 @@ def hits(marked):
     return found
 
 
-def widen(text, start, end, words):
-    """Extend a stretch by some words each way, without leaving its paragraph."""
-    top = text.rfind("\n", 0, start) + 1
-    bottom = text.find("\n", end)
-    bottom = len(text) if bottom < 0 else bottom
-    before = list(re.finditer(r"\S+", text[top:start]))
-    after = list(re.finditer(r"\S+", text[end:bottom]))
-    # A hit can begin or end inside a word, as in "(warrant)"; that piece comes along for free.
-    before_n = words + bool(before and before[-1].end() == start - top)
-    after_n = words + bool(after and after[0].start() == 0)
-    lo = top + before[-before_n:][0].start() if before and before_n else start
-    hi = end + after[:after_n][-1].end() if after and after_n else end
-    return lo, hi
-
-
-def excerpts(text, found, limit, context=CONTEXT):
-    """Pick the stretches of a case that contain the most, and the rarest, matches."""
+def excerpts(text, sections, found, limit):
+    """Pick the passages of a case that contain the most, and the rarest, matches. Best first."""
     counts = Counter(words for _, _, words in found)
     weight = {w: math.log(1 + len(found) / n) for w, n in counts.items()}
-    windows = []
-    for i, (start, _, _) in enumerate(found):
-        stop = text.find("\n", start)
-        stop = min(start + SPAN, len(text) if stop < 0 else stop)
+    scored, i = [], 0
+    for start, end, section in passages(text, sections):
         inside = []
-        for hit in found[i:]:
-            if hit[0] >= stop:
-                break
-            inside.append(hit)
-        score = sum(weight[w] for w in {h[2] for h in inside}) + 0.01 * len(inside)
-        windows.append((-score, start, max(h[1] for h in inside)))
-    chosen = []
-    for _, start, end in sorted(windows):
-        # Stay in one paragraph, even if a phrase happened to run on into the next.
-        stop = text.find("\n", start)
-        lo, hi = widen(text, start, min(end, len(text) if stop < 0 else stop), context)
-        if all(hi <= a or lo >= b for a, b, _ in chosen):
-            chosen.append((lo, hi, start))
-        if len(chosen) == limit:
-            break
-    return sorted(chosen)
+        while i < len(found) and found[i][0] < end:
+            inside.append(found[i][2])
+            i += 1
+        if inside:
+            scored.append((sum(weight[w] for w in set(inside)) + 0.01 * len(inside), start, end, section))
+    scored.sort(key=lambda s: (-s[0], s[1]))
+    # Extra passages are shown only if they are strong in their own right.
+    return [s[1:] for s in scored[:limit] if s[0] >= STRONG * scored[0][0]]
 
 
-def search(db, query, limit=10, offset=0, passages=3, context=CONTEXT):
+def search(db, query, limit=10, offset=0, shown=3):
     """Return (number of matching cases, one page of results)."""
     query = clean(query)
     total = db.execute("SELECT count(*) FROM fts WHERE fts MATCH ?", (query,)).fetchone()[0]
@@ -127,9 +102,8 @@ def search(db, query, limit=10, offset=0, passages=3, context=CONTEXT):
         results.append({
             "rank": position, "id": cid, "name": name, "citation": citation, "date": date,
             "score": round(-rank, 3),
-            "passages": [{"page": label(pages, lo), "section": label(sections, hit),
-                          "text": paginate(text[lo:hi], pages, lo)}
-                         for lo, hi, hit in excerpts(text, hits(marked), passages, context)]})
+            "passages": [{"page": label(pages, start), "section": section, "text": paginate(text[start:end], pages, start)}
+                         for start, end, section in excerpts(text, sections, hits(marked), shown)]})
     return total, results
 
 
@@ -139,15 +113,13 @@ def main():
     ap.add_argument("query")
     ap.add_argument("-n", "--limit", type=int, default=10, help="cases to show (default 10)")
     ap.add_argument("--offset", type=int, default=0, help="skip this many cases, to see the next page of results")
-    ap.add_argument("--passages", type=int, default=3, help="most excerpts per case (default 3)")
-    ap.add_argument("--context", type=int, default=CONTEXT, metavar="WORDS",
-                    help=f"words to show on each side of the hits, up to the whole paragraph (default {CONTEXT})")
+    ap.add_argument("--passages", type=int, default=3, help="most passages per case (default 3)")
     ap.add_argument("--json", action="store_true", help="print results as JSON")
     ap.add_argument("--index", type=Path, default=Path(__file__).resolve().with_name("index.db"),
                     help=argparse.SUPPRESS)
     args = ap.parse_args()
-    if min(args.limit, args.offset, args.passages, args.context) < 0:
-        ap.error("--limit, --offset, --passages and --context cannot be negative")
+    if min(args.limit, args.offset, args.passages) < 0:
+        ap.error("--limit, --offset and --passages cannot be negative")
     if not args.index.exists():
         sys.exit(f"No index at {args.index}. Build it with: python3 indices/keyword/build.py")
 
@@ -156,7 +128,7 @@ def main():
             db.execute("SELECT corpus FROM about").fetchone()[0] != CORPUS.name:
         sys.exit(f"{args.index} is not an index of corpus/{CORPUS.name}. Rebuild it with: python3 indices/keyword/build.py")
     try:
-        total, results = search(db, args.query, args.limit, args.offset, args.passages, args.context)
+        total, results = search(db, args.query, args.limit, args.offset, args.passages)
     except sqlite3.OperationalError as e:
         print(f"Could not run that query: {e}\n\n{SYNTAX}", file=sys.stderr)
         sys.exit(2)
@@ -175,7 +147,7 @@ def main():
         print(f"\n{r['rank']}. {r['name']}, {r['citation']} ({r['date'][:4]})  [{r['id']}]")
         for p in r["passages"]:
             section = "" if p["section"] == "majority" else f" ({p['section'].removeprefix('majority, ')})"
-            print(f"   p. {p['page']}{section}: {p['text']}")
+            print(f"   p. {p['page']}{section}: " + p["text"].replace("\n", "\n      "))
     if results and results[-1]["rank"] < total:
         print(f"\n{total - results[-1]['rank']} more. For the next page, add: --offset {results[-1]['rank']}")
 

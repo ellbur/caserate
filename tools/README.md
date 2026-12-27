@@ -9,7 +9,7 @@ The coding agent under test uses these as ordinary shell commands. Each has `--h
 | `get-case ID` | Prints a case, with page markers. Redirect it to save a file: `get-case ID > case.txt` |
 | `submit-answer ID CITATION [--parenthetical TEXT]` | Delivers the answer. |
 
-    keyword-search 'NEAR("reasonable suspicion" flight, 15)' -n 5 --context 40
+    keyword-search 'NEAR("reasonable suspicion" flight, 15)' -n 5
     keyword-search 'NEAR("reasonable suspicion" flight, 15)' -n 5 --offset 5     # next page
     embeddings-search 'flight alone does not justify a stop' -n 5 --passages 1
     get-case mass-462-0096-01 > dotson.txt

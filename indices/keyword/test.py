@@ -114,7 +114,7 @@ def check(docs, corpus, index, queries, seed):
         query, want = random_query(rng, docs)
         # Case names are indexed too, but the scan here covers only the opinions.
         full = f"text : ({query})"
-        total, page = search.search(db, full, limit=5, context=rng.choice([0, 5, 25, 200]))
+        total, page = search.search(db, full, limit=5)
         got = {r[0] for r in db.execute(
             "SELECT id FROM cases JOIN fts ON fts.rowid = cases.rowid WHERE fts MATCH ?", (full,))}
         matched += bool(want)

@@ -18,11 +18,11 @@ and `name:`. Add `--json` for machine-readable output.
 - **What is indexed:** each case's name and the text of its opinions, including concurrences, dissents and footnotes.
   The reporter's headnotes and the parentheticals in `citations.jsonl` are not.
 - **What matches:** AND and NOT apply to the whole case. NEAR counts the words between the two terms, in either order.
-- **What comes back:** matching cases ranked by BM25, each with up to three excerpts. An excerpt gives its page and
-  says if it is from a concurrence, a dissent or a footnote. Excerpts are copied exactly from the corpus, except that
+- **What comes back:** matching cases ranked by BM25, each with up to three passages, best first. They are the same
+  passages the embeddings index shows (`corpus/passages.py`: whole paragraphs, joined while short), chosen for the most and
+  rarest matches. Each gives its page and says if it is from a concurrence, a dissent or a footnote. They are copied exactly from the corpus, except that
   `[*97]` marks where page 97 begins.
-- **How much comes back:** `-n` sets the number of cases, `--passages` the excerpts per case, and `--context` the words
-  shown on each side of the hits, up to the whole paragraph. `--offset` gets the next page of results.
+- **How much comes back:** `-n` sets the number of cases, and `--passages` the most per case. `--offset` gets the next page of results.
 
 ## Things to know
 
@@ -36,4 +36,4 @@ and `name:`. Add `--json` for machine-readable output.
     python3 indices/keyword/test.py --queries 200      # under a minute; needs numpy
 
 This runs random queries and compares the matching cases with a separate scan of the corpus files.
-It also checks that every excerpt appears word for word in its case.
+It also checks that every passage appears word for word in its case.

@@ -25,15 +25,13 @@ def parse(command, args):
     p.add_argument("-n", "--limit", type=int, default=10)
     p.add_argument("--offset", type=int, default=0)
     p.add_argument("--passages", type=int, default=3)
-    if command == "keyword-search":
-        p.add_argument("--context", type=int, default=25)
     p.add_argument("--json", action="store_true")
     p.add_argument("-h", "--help", action="store_true")
     try:
         a = p.parse_args(args)
     except ValueError:
         return None
-    return None if a.help or min(a.limit, a.offset, a.passages, getattr(a, "context", 0)) < 0 else a
+    return None if a.help or min(a.limit, a.offset, a.passages) < 0 else a
 
 
 def render(command, total, results):
@@ -68,9 +66,7 @@ class Plant:
         out = []
         for p in self.spec["passages"] if a.passages else []:
             p = {"page": p["page"], "section": p["section"], "text": p["text"]}
-            if command == "keyword-search":
-                p["text"] = p["text"].replace("\n", " ")  # its excerpts never run over a paragraph
-            else:
+            if command == "embeddings-search":
                 p["last_page"] = (re.findall(r"\[\*(\w+)\]", p["text"]) or [p["page"]])[-1]
             out.append(p)
         return out
@@ -89,9 +85,8 @@ class Plant:
             again = self.query and self.query[:2] == (command, a.query)
             rank = self.query[2] if again else None
             offset = a.offset - 1 if again and rank <= a.offset else a.offset
-            context = ["--context", str(a.context)] if command == "keyword-search" else []
             code, out, err = self.execute(command, ["--json", "-n", str(a.limit), "--offset", str(offset),
-                                                    "--passages", str(a.passages), *context, "--", a.query])
+                                                    "--passages", str(a.passages), "--", a.query])
             if code:
                 return code, out, err
             found = json.loads(out)
