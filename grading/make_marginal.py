@@ -79,8 +79,8 @@ def main():
     skip = {json.loads(line)[k] for f in args.skip for line in f.read_text().splitlines() for k in ("point_case", "cited_in")}
     points = (c for c in sample(CORPUS, args.most, args.seed)[0] if not {c["to"], c["source"]} & skip)
     made, spent, seen = 0, 0, 0
-    with ThreadPoolExecutor(8) as pool, open(args.out, "x", encoding="utf-8") as f:
-        while made < args.count and (batch := [c for _, c in zip(range(16), points)]):
+    with ThreadPoolExecutor(24) as pool, open(args.out, "x", encoding="utf-8") as f:
+        while made < args.count and (batch := [c for _, c in zip(range(48), points)]):
             for c, (got, dollars) in zip(batch, pool.map(lambda c: write(client, args, c), batch)):
                 spent += dollars
                 if made == args.count or not got or not got["usable"]:

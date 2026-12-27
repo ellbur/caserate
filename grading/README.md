@@ -84,6 +84,10 @@ or give both with `--both`:
 - `special_case`: the point applied to a specific situation the corpus may not have
 - `stretch`: the point pushed a little further than the case goes
 
+`propositions-600.jsonl` is its output for 600 points with `--seed 4`, one sentence each. All were read before any search, and three
+were dropped: one about whether to hear a moot appeal, and two that repeated others. About 20 concern the Supreme Judicial
+Court's supervisory power, which many opinions discuss.
+
 `propositions-made.jsonl` is its output for 15 points. `method` says which kind a sentence is, and `experiment.py` splits
 its counts by it. `point_case` is the case that was cited for the original point. It uses Sonnet 5.6, at under a cent a
 sentence; Haiku 5.5's sentences were a tenth of the price but often referred to something the reader cannot see, or
