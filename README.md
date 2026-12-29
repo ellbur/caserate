@@ -14,13 +14,13 @@ The experiment was run on keyword and embeddings indices. Embeddings performed b
 
 Coding agents are extremely versatile: given a set of tools, they can combine them to answer a question even in an unfamiliar domain.
 
-A legal researcher, then, can be constructed as simply a coding agent with the necessary tools:
+A legal researcher, then, can be constructed as simply a coding agent with the [necessary tools](tools/README.md):
 
 - Search for cases;
 - Read a case into the agent’s context window;
 - Return a solution.
 
-Here is a sample session showing how this can work:
+Here is a sample session showing how this can work ([full transcript](https://owenhealy.com/caserate/results/main-haiku/s4-592-stretch/keyword/)):
 
 > ### System prompt
 > 
@@ -119,12 +119,12 @@ Notice that the platform doesn’t need any legal-special tools for the agent to
 
 Two types of indices were tested:
 
-1. A classic terms-and-connectors keyword index.
-2. A vector embeddings index built with Qwen3-Embedding-8B.
+1. A classic terms-and-connectors [keyword index](indices/keyword/README.md).
+2. A vector [embeddings index](indices/embeddings/README.md) built with Qwen3-Embedding-8B.
 
 ## The Searcher Agent’s Prompt
 
-The searcher agent is told that its answer will be graded, and it is shown the prompt the grader will purportedly use:
+The searcher agent is told that its answer will be graded, and it is shown the [prompt the grader will purportedly use](grading/criteria/closest-authority.md). This is part of the searcher’s [full prompt](agent/prompt.md):
 
 > `````text
 > Another agent has been given the same proposition and the same collection of cases. A grader will
@@ -166,9 +166,9 @@ Suppose searcher agent **A** is using a keyword index and searcher agent **B** i
 
 But suppose agent **A** never saw the *Doe* case in its search results. Did it cite *Smith* just because it didn’t know about *Doe*?
 
-To test this, we run agent **A** again on the same prompt. But this time, the first time **A** runs a search, we artificially plant *Doe* in the search results. Now if agent **A** prefers *Doe*, this is evidence that the keyword index was inadequate to the task.
+To test this, we run agent **A** again on the same prompt. But this time, the first time **A** runs a search, we artificially [plant *Doe* in the search results](agent/plant.py). Now if agent **A** prefers *Doe*, this is evidence that the keyword index was inadequate to the task.
 
-Averaged over many propositions, how often an agent changes its solution when shown a planted case turns into a score of the index.
+Averaged over many propositions, how often an agent changes its solution when shown a planted case turns into a [score of the index](planted.py).
 
 ## Choosing Difficult Propositions Without Biasing Results
 
@@ -178,7 +178,7 @@ What makes a proposition difficult to support? The natural answer is it should b
 
 The problem with using search results to assess difficulty, though, is that there is a risk that the choice of indices will influence the choice of propositions. Then, the scores might start to reflect the test setup more than how the indices would perform on real research work.
 
-To avoid this bias, we use strategies for finding difficult propositions that are not based on the indices themselves:
+To avoid this bias, we use [strategies for finding difficult propositions](grading/make_marginal.py) that are not based on the indices themselves:
 
 1. Find a general proposition in a case from the corpus and make it more specific in a way that is not known to be in the corpus.
 2. Find a proposition in a case from the corpus and make it stronger in a way that is not known to be in the corpus.
@@ -196,7 +196,7 @@ Of course, the process of generating propositions and the choice of wording can 
 
 # Results
 
-The experiment used 597 propositions, written by Claude Sonnet 5.6, and a corpus of 9,921 Massachusetts appellate cases from 1996 to 2017. The searcher agent was Claude Haiku 5.5.
+The experiment used [597 propositions](grading/propositions-600.jsonl), written by Claude Sonnet 5.6, and a [corpus](corpus/README.md) of 9,921 Massachusetts appellate cases from 1996 to 2017. The searcher agent was Claude Haiku 5.5. The [transcripts of every run](https://owenhealy.com/caserate/results/main-haiku/) are available online.
 
 ## Embeddings Versus Keywords
 
@@ -234,6 +234,6 @@ The experiment was also tried with an agent that could use either embeddings or 
 | Both       | Chance | 130  | 59 (45%)          |
 | Embeddings | Chance | 122  | 51 (42%)          |
 
-(The embeddings agent’s scores differ from the prior table because it is being compared with a different competitor. It disagreed with this one on fewer propositions, 193 instead of 258, so it had fewer opportunities to switch, and its percentages are taken over a different set of propositions.)
+(The embeddings agent’s scores differ from the prior table because it is being compared with a different competitor, so the set of propositions where the two agents disagreed is different and, as may be expected, tended to be more difficult for the embeddings agent.)
 
 There is some small difference in the above table: on 6 propositions only the agent with both indices made a strong switch, compared with 12 where only the embeddings agent did. A gap that size could easily be luck (p = 0.24). It is possible that, with more data, the difference may become measurable.
