@@ -1,14 +1,14 @@
 # Abstract
 
-This is a proof-of-concept procedure for comparing search indices to assist an AI agent in performing legal research. It uses a unique strategy to abstract away agent decision-making and focus on the utility of the search index.
+This project uses a unique, grader-less evaluation strategy for comparing AI search indices for legal research.
 
-An agent is given a legal research task which involves finding support for a proposition in a corpus of cases. It is told its solution will be graded by another agent and shown the grading prompt. It has access to a search index, such as a keyword index, that it can use to find a case to solve the task. In fact, the grader is never run. Instead, the searcher agent is rerun with an additional case artificially planted in its search results. The planted case is derived from an alternative search strategy, such as a different index, that is being used as a comparator. If the planted case changes the agent’s solution, this may indicate a weakness in the index: a better case that was never returned as a search result.
+A searcher agent is given a legal research task that involves finding support for a proposition in a corpus of cases. It is told its solution will be graded. In fact, the grader is never run. Instead, the searcher agent is rerun with an additional case artificially planted in its search results. The planted case is derived from an alternative search strategy, such as a different index, that is being used as a comparator. If the agent opts for the planted case over its prior solution, that choice may indicate a weakness in the index—since a better case was never returned as a search result.
 
 By running this experiment on multiple tasks, it can be measured how often the agent changes its solution when shown a planted, possibly better case. The less often the agent switches, the better the index is inferred to be.
 
 The experiment was run on keyword and embeddings indices. Embeddings performed better than keywords, while giving the agent access to both indices led to no measurable improvement.
 
-# Methodology
+# Background
 
 ## A Coding Agent as a Legal Researcher
 
@@ -121,6 +121,8 @@ Two types of indices were tested:
 
 1. A classic terms-and-connectors [keyword index](indices/keyword/README.md).
 2. A vector [embeddings index](indices/embeddings/README.md) built with Qwen3-Embedding-8B.
+
+# Methodology
 
 ## The Searcher Agent’s Prompt
 
