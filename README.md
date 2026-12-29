@@ -2,7 +2,7 @@
 
 This is a proof-of-concept procedure for comparing search indices to assist an AI agent in performing legal research. It uses a unique strategy to abstract away agent decision-making and focus on the utility of the search index.
 
-An agent is given a legal research task which involves finding support for a proposition in a corpus of cases. It is told its solution will be graded by another agent and shown the grading prompt. It has access to a search index, such as a keyword index, that it can use to find a case to solve the task. In fact, the grader is never run. Instead, the searcher agent is rerun with an additional case artificially planted in its search results. If the planted case changes the agent’s solution, this may indicate a weakness in the index: a better case that was never returned as a search result.
+An agent is given a legal research task which involves finding support for a proposition in a corpus of cases. It is told its solution will be graded by another agent and shown the grading prompt. It has access to a search index, such as a keyword index, that it can use to find a case to solve the task. In fact, the grader is never run. Instead, the searcher agent is rerun with an additional case artificially planted in its search results. The planted case is derived from an alternative search strategy, such as a different index, that is being used as a comparator. If the planted case changes the agent’s solution, this may indicate a weakness in the index: a better case that was never returned as a search result.
 
 By running this experiment on multiple tasks, it can be measured how often the agent changes its solution when shown a planted, possibly better case. The less often the agent switches, the better the index is inferred to be.
 
@@ -158,9 +158,9 @@ In fact, there is no grader. Rather, index performance is judged by planting cas
 
 ## Judging Index Effectiveness Through Planted Search Results
 
-The theory is that a search index is good if it doesn’t miss a case that’s better than the ones it finds. If an expert who knew every case in the corpus could point to a better case than any the index returned, it wasn’t a good search.
+The theory is that a search index is good if it doesn’t miss a case that’s better than the ones it finds. If outside help could point to a better case than any the index returned, it wasn’t a good search.
 
-The key insight is that no grader is needed to tell whether a missing search result would be better. If the searcher agent prefers the expert’s case, that case is better than the index’s results at accomplishing the agent’s goal.
+The key insight is that no grader is needed to tell whether a missing search result would be better. If the searcher agent prefers the case that came from outside help, that case is better than the index’s results at accomplishing the agent’s goal.
 
 Suppose searcher agent **A** is using a keyword index and searcher agent **B** is using an embeddings index. Each is asked to support the same proposition. Agent **A** chooses *Smith* and **B** chooses *Doe*. Now we look at **A**’s and **B**’s searches. If each saw both *Smith* and *Doe*, we can assume that the difference in selection was not due to any deficiency in the index—the agents simply arrived at different conclusions as to which case better supported the proposition.
 
@@ -219,6 +219,8 @@ The strongest signal is the number of “strong” switches, which occur when an
 
 The above table shows that in both “strong” and “weak” switches, the agent with the keyword index was more likely to change its solution when shown what the embeddings agent had come up with.
 
+The difference in strong switches is unlikely to be luck. On 37 propositions only the keyword agent made a strong switch, compared with 15 where only the embeddings agent did. If the two indices were equally good, a gap that large would come up only about 3 times in 1,000 (p = 0.003).
+
 ## Embeddings and Keywords Versus Embeddings Alone
 
 The experiment was also tried with an agent that could use either embeddings or keywords at its preference. It did not score measurably differently than when given access to an embeddings index alone:
@@ -232,4 +234,6 @@ The experiment was also tried with an agent that could use either embeddings or 
 | Both       | Chance | 130  | 59 (45%)          |
 | Embeddings | Chance | 122  | 51 (42%)          |
 
-There is some small difference in the above table. It is possible that, with more data, the difference may become measurable.
+(The embeddings agent’s scores differ from the prior table because it is being compared with a different competitor. It disagreed with this one on fewer propositions, 193 instead of 258, so it had fewer opportunities to switch, and its percentages are taken over a different set of propositions.)
+
+There is some small difference in the above table: on 6 propositions only the agent with both indices made a strong switch, compared with 12 where only the embeddings agent did. A gap that size could easily be luck (p = 0.24). It is possible that, with more data, the difference may become measurable.
