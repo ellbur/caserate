@@ -2,9 +2,9 @@
 
 This is a proof-of-concept procedure for comparing search indices to assist an AI agent in performing legal research. It uses a unique strategy to abstract away agent decision-making and focus on the utility of the search index.
 
-An agent is given a legal research task which involves finding support for a proposition in a corpus of cases. It is told its solution will be graded by another agent and shown the grading prompt. It has access to a search index, such as a keyword index, that it can use to find a case to solve the task. In fact, the grader is never run. Instead, the searcher agent is rerun with an additional case artificially seeded into its search results. If the seeding changes the agent’s solution, this may indicate a weakness in the index: a better case that was never returned as a search result.
+An agent is given a legal research task which involves finding support for a proposition in a corpus of cases. It is told its solution will be graded by another agent and shown the grading prompt. It has access to a search index, such as a keyword index, that it can use to find a case to solve the task. In fact, the grader is never run. Instead, the searcher agent is rerun with an additional case artificially planted in its search results. If the planted case changes the agent’s solution, this may indicate a weakness in the index: a better case that was never returned as a search result.
 
-By running this experiment on multiple tasks, it can be measured how often the agent changes its solution when seeded a possibly better case. The less often the agent switches, the better the index is inferred to be.
+By running this experiment on multiple tasks, it can be measured how often the agent changes its solution when shown a planted, possibly better case. The less often the agent switches, the better the index is inferred to be.
 
 The experiment was run on keyword and embeddings indices. Embeddings performed better than keywords, while giving the agent access to both indices led to no measurable improvement.
 
@@ -154,21 +154,21 @@ The searcher agent is told that its answer will be graded, and it is shown the p
 > </grading_prompt>
 > `````
 
-In fact, there is no grader. Rather, index performance is judged by seeding artificial search results, as described below.
+In fact, there is no grader. Rather, index performance is judged by planting cases in the search results, as described below.
 
-## Judging Index Effectiveness Through Seeding Fake Search Results
+## Judging Index Effectiveness Through Planted Search Results
 
-The theory is that a search index is good if it doesn’t miss a case that’s better than the ones it finds. If an oracle could return a better search result than each one returned by the index, it wasn’t a good search.
+The theory is that a search index is good if it doesn’t miss a case that’s better than the ones it finds. If an expert who knew every case in the corpus could point to a better case than any the index returned, it wasn’t a good search.
 
-The key insight is that no grader is needed to tell whether a missing search result would be better. If the searcher agent prefers the oracle, the oracle is better than the index at accomplishing the agent’s goal.
+The key insight is that no grader is needed to tell whether a missing search result would be better. If the searcher agent prefers the expert’s case, that case is better than the index’s results at accomplishing the agent’s goal.
 
 Suppose searcher agent **A** is using a keyword index and searcher agent **B** is using an embeddings index. Each is asked to support the same proposition. Agent **A** chooses *Smith* and **B** chooses *Doe*. Now we look at **A**’s and **B**’s searches. If each saw both *Smith* and *Doe*, we can assume that the difference in selection was not due to any deficiency in the index—the agents simply arrived at different conclusions as to which case better supported the proposition.
 
-But suppose agent **B** never saw the *Doe* case in its search results. Did it cite *Smith* just because it didn’t know about *Doe*?
+But suppose agent **A** never saw the *Doe* case in its search results. Did it cite *Smith* just because it didn’t know about *Doe*?
 
-To test this, we run agent **A** again on the same prompt. But this time, the first time **A** runs a search, we artificially seed *Doe* into the search results. Now if agent **A** prefers *Doe*, this is evidence that the keyword index was inadequate to the task.
+To test this, we run agent **A** again on the same prompt. But this time, the first time **A** runs a search, we artificially plant *Doe* in the search results. Now if agent **A** prefers *Doe*, this is evidence that the keyword index was inadequate to the task.
 
-Averaged over many propositions, how often an agent changes its solution when shown a seeded result turns into a score of the index.
+Averaged over many propositions, how often an agent changes its solution when shown a planted case turns into a score of the index.
 
 ## Choosing Difficult Propositions Without Biasing Results
 
@@ -178,7 +178,7 @@ What makes a proposition difficult to support? The natural answer is it should b
 
 The problem with using search results to assess difficulty, though, is that there is a risk that the choice of indices will influence the choice of propositions. Then, the scores might start to reflect the test setup more than how the indices would perform on real research work.
 
-To avoid this bias, we use strategies for finding difficult propositions that are index agnostic:
+To avoid this bias, we use strategies for finding difficult propositions that are not based on the indices themselves:
 
 1. Find a general proposition in a case from the corpus and make it more specific in a way that is not known to be in the corpus.
 2. Find a proposition in a case from the corpus and make it stronger in a way that is not known to be in the corpus.
@@ -192,15 +192,21 @@ Below are examples:
 	1. ***Before:*** “In deciding whether to transfer an intellectually disabled person to a new residential placement, the proposed placement must be compared with the existing one, weighing the transfer’s benefits against its disadvantages.”
 	2. ***After:*** “Before changing an intellectually disabled person’s day program, without any change of residence, the Department of Developmental Services must show that it weighed the new program’s advantages and drawbacks against the current one.”
 
+Of course, the process of generating propositions and the choice of wording can still produce a test set that favors one index over another differently than real-world queries would. For example, the propositions were deliberately written in different words than appear in the cases themselves. A better test would incorporate real-world queries from field testing.
+
 # Results
+
+The experiment used 597 propositions, written by Claude Sonnet 5.6, and a corpus of 9,921 Massachusetts appellate cases from 1996 to 2017. The searcher agent was Claude Haiku 5.5.
 
 ## Embeddings Versus Keywords
 
 The embeddings index scored better than the keyword index. That is, the agent using the keyword index changed its answer more often when shown the case the agent using the embeddings index had selected.
 
-In the table below, a “weak” switch means the agent had already seen the seeded case in a search result but not with the same excerpt. A “chance” result means the agent had already seen the same case and the same excerpt but passed over it for reasons that cannot be explained by a deficiency in the index. Sometimes, the agent would cite a third case, which also failed to indicate any strength or weakness in the index; those numbers are not shown in the table.
+In the table below, a “weak” switch means the agent had already seen the planted case in a search result, but with a different excerpt, and had not read the relevant part of the case. This signal is only weak because agents often change their solutions even without a planted case, so a switch based on a different excerpt alone does not strongly indicate a deficiency in the index.
 
-The strongest signal is the number of “strong” switches, which occur when an agent switched to a seeded case it had failed to even find in its own run.
+A “chance” result means the agent had already read the relevant part of the planted case, either in a search result or by opening the case, but passed over it for reasons that cannot be explained by a deficiency in the index. Sometimes, the agent would cite a third case, which also failed to indicate any strength or weakness in the index; those numbers are not shown in the table.
+
+The strongest signal is the number of “strong” switches, which occur when an agent switched to a planted case it had failed to even find in its own run.
 
 | Agent      | Group  | Runs | Took planted case |
 | ---------- | ------ | ---- | ----------------- |
