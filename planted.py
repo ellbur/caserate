@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare two indices without a grader: does an agent switch to the other agent's case once its search shows it?
+"""Compare two indices: does an agent switch to the other agent's case once its search shows it?
 
     python3 planted.py NAME [--sentences FILE] [--only ID ...] [--max-cost 5] [-- options for agent/run.py]
     python3 planted.py NAME --summary
@@ -18,19 +18,38 @@ none of them. An agent has read it if half of it, counted in runs of five words,
 Results go to runs/NAME/<sentence id>/. Run it again with the same name to finish an interrupted experiment.
 It spends money on the Anthropic key.
 """
-import argparse, json, re, sys
+import argparse, json, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from math import comb
 from pathlib import Path
 
-from experiment import REPO, STRATEGIES, read, run_agent
-
+REPO = Path(__file__).resolve().parent
 sys.path[:0] = [str(REPO / "agent"), str(REPO / "corpus")]
 import plant
 from cases import same_case
 
+STRATEGIES = list(json.loads((REPO / "agent/strategies.json").read_text()))
 HAD = 0.5  # share of the part that matters, by runs of five words
 TIERS = ("strong", "weak", "chance")
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def run_agent(folder, sentence, strategy, options, name=None):
+    name = name or strategy
+    out = folder / sentence["id"] / name
+    old = read(out / "result.json")
+    if old and old["ended"] not in ("error", "timeout"):
+        return
+    if out.exists():
+        shutil.rmtree(out)  # a run that did not finish
+    p = subprocess.run([sys.executable, REPO / "agent/run.py", "--strategy", strategy, "--out", out, *options,
+                        "--", sentence["proposition"]], capture_output=True, text=True)
+    result = read(out / "result.json")
+    print(f"{sentence['id']} {name}: " + (result["answer"]["citation"] if result and result["answer"]
+                                              else f"no answer. {p.stderr[-300:]}"), flush=True)
 
 
 def cited(run):
@@ -135,7 +154,7 @@ def main():
         argv, options = argv[:argv.index("--")], argv[argv.index("--") + 1:]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name")
-    ap.add_argument("--sentences", type=Path, default=REPO / "grading/propositions-made.jsonl", metavar="FILE")
+    ap.add_argument("--sentences", type=Path, default=REPO / "propositions/propositions-made.jsonl", metavar="FILE")
     ap.add_argument("--only", nargs="+", metavar="ID")
     ap.add_argument("--pair", nargs=2, choices=STRATEGIES, default=["keyword", "embeddings"], metavar="NAME")
     ap.add_argument("--no-again", action="store_true", help="skip the second runs with nothing planted")

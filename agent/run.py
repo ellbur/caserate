@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 TOOLS = REPO / "tools"
 STRATEGIES = json.loads((HERE / "strategies.json").read_text())
-CRITERION = REPO / "grading/criteria/following-citation.md"  # the grader's default too
+CRITERION = HERE / "grading-prompt.md"
 KEYS = {"anthropic": ("ANTHROPIC_API_KEY", Path.home() / ".keys/anthropic.txt"),
         "hf": ("HF_TOKEN", Path.home() / ".keys/huggingface.txt")}
 PI = HERE / "node_modules/.bin/pi"
@@ -208,7 +208,7 @@ def main():
     ap.add_argument("proposition")
     ap.add_argument("--strategy", required=True, choices=STRATEGIES)
     ap.add_argument("--grading-prompt", type=Path, default=CRITERION, metavar="FILE",
-                    help="criterion shown to the agent word for word (default grading/criteria/following-citation.md)")
+                    help="criterion shown to the agent word for word (default agent/grading-prompt.md)")
     ap.add_argument("--context-limit", type=int, default=100_000, metavar="TOKENS", help="default 100000")
     ap.add_argument("--max-cases", type=int, default=50, help="different cases get-case will open (default 50)")
     ap.add_argument("--model", default="claude-haiku-5-5", 

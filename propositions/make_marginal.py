@@ -5,7 +5,7 @@
 # ///
 """Make marginally supported test sentences from points that judges in the corpus have cited cases for.
 
-    grading/make_marginal.py --count 20 --seed 4 --skip grading/propositions-made.jsonl --out FILE
+    propositions/make_marginal.py --count 20 --seed 4 --skip propositions/propositions-made.jsonl --out FILE
 
 Each point gives one sentence, by turns a special case of it that the corpus may not have, and a version that goes
 a little further than it. No search index is used. It spends money on the Anthropic key.
@@ -18,7 +18,12 @@ import anthropic
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from candidates import CORPUS, HERE, sample
-from grade import cost, TOKENS
+
+TOKENS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+PRICES = {  # $ per million of each of TOKENS, by the longest prompt they apply to
+    "claude-haiku-5-5": [(100_000, (.1, .125, .01, .5)), (1e9, (.5, .625, .05, 2.5))],
+    "claude-sonnet-5-6": [(1e9, (2, 2.5, .1, 10))],
+    "claude-opus-5-6": [(1e9, (4, 5, .2, 20))]}
 
 SYSTEM = """\
 You write test sentences for a contest between legal researchers. Each researcher gets one sentence, as it might \
@@ -49,6 +54,13 @@ it, and has no citation. Use plain words, not the wording of the passage, so tha
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["usable", "point", "special_case", "stretch"],
           "properties": {"usable": {"type": "boolean"}, **{k: {"type": "string"} for k in ("point", "special_case", "stretch")}}}
+
+
+def cost(model, usage):
+    """In dollars, or None for a model whose price is not listed."""
+    for longest, prices in PRICES.get(model, []):
+        if sum(usage[k] for k in TOKENS[:3]) <= longest:
+            return sum(usage[k] * price for k, price in zip(TOKENS, prices)) / 1e6
 
 
 def write(client, args, c):

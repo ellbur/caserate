@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """List points of law for which a judge cited a rarely cited case, as raw material for test sentences.
 
-    python3 grading/candidates.py --count 150 > candidates.md
+    python3 propositions/candidates.py --count 150 > candidates.md
 
 The choice uses only the corpus and which opinions cite which, never a search index, so it favors neither
 search strategy. It is a random sample with a fixed seed: the same corpus gives the same list.

@@ -124,7 +124,7 @@ Two types of indices were tested:
 
 ## The Searcher Agent’s Prompt
 
-The searcher agent is told that its answer will be graded, and it is shown the [prompt the grader will purportedly use](grading/criteria/closest-authority.md). This is part of the searcher’s [full prompt](agent/prompt.md):
+The searcher agent is told that its answer will be graded, and it is shown the [prompt the grader will purportedly use](agent/grading-prompt.md). This is part of the searcher’s [full prompt](agent/prompt.md):
 
 > `````text
 > Another agent has been given the same proposition and the same collection of cases. A grader will
@@ -178,7 +178,7 @@ What makes a proposition difficult to support? The natural answer is it should b
 
 The problem with using search results to assess difficulty, though, is that there is a risk that the choice of indices will influence the choice of propositions. Then, the scores might start to reflect the test setup more than how the indices would perform on real research work.
 
-To avoid this bias, we use [strategies for finding difficult propositions](grading/make_marginal.py) that are not based on the indices themselves:
+To avoid this bias, we use [strategies for finding difficult propositions](propositions/make_marginal.py) that are not based on the indices themselves:
 
 1. Find a general proposition in a case from the corpus and make it more specific in a way that is not known to be in the corpus.
 2. Find a proposition in a case from the corpus and make it stronger in a way that is not known to be in the corpus.
@@ -196,7 +196,7 @@ Of course, the process of generating propositions and the choice of wording can 
 
 # Results
 
-The experiment used [597 propositions](grading/propositions-600.jsonl), written by Claude Sonnet 5.6, and a [corpus](corpus/README.md) of 9,921 Massachusetts appellate cases from 1996 to 2017. The searcher agent was Claude Haiku 5.5. The [transcripts of every run](https://owenhealy.com/caserate/results/main-haiku/) are available online.
+The experiment used [597 propositions](propositions/propositions-600.jsonl), written by Claude Sonnet 5.6, and a [corpus](corpus/README.md) of 9,921 Massachusetts appellate cases from 1996 to 2017. The searcher agent was Claude Haiku 5.5. The [transcripts of every run](https://owenhealy.com/caserate/results/main-haiku/) are available online.
 
 ## Embeddings Versus Keywords
 

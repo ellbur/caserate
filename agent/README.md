@@ -11,12 +11,13 @@ Add `--dry-run` to see the prompt without spending anything, and `--help` for th
 The default model is Claude Haiku 5.5. `--model` takes any Anthropic model ID, or `hf/` and an ID listed in `models.json` for
 a model on Hugging Face (key in `HF_TOKEN` or `~/.keys/huggingface.txt`).
 
-The agent is shown the [grader](../grading)'s own criterion file, word for word. `--grading-prompt` picks another one from
-`grading/criteria/`. The text is recorded in `result.json`, which is where the grader reads it from.
+The agent is told that a grader will compare its answer with another agent's, and is shown [`grading-prompt.md`](grading-prompt.md)
+as the grader's prompt. No grader is run. `--grading-prompt` shows another file instead. The text is recorded in `result.json`.
 
 | File | What it is |
 |---|---|
 | `prompt.md` | What the agent is told: the goal, the grading prompt, its commands (from their `--help`) and its limit |
+| `grading-prompt.md` | The grading prompt the agent is shown |
 | `strategies.json` | Which search commands in [`tools/`](../tools) each strategy gets |
 | `models.json` | Hugging Face models that `--model hf/ID` can use, with their prices |
 | `extension.ts` | Pi extension that sandboxes the shell, reports remaining context and enforces the limit |
@@ -58,11 +59,7 @@ Each run makes a folder in `runs/`, which is not committed:
 
 ## A whole experiment
 
-    python3 experiment.py NAME     # from the top folder: every strategy on every test sentence, then every pair graded
-
-## An experiment without a grader
-
-    python3 planted.py NAME --sentences FILE --max-cost 5 -- --thinking high --grading-prompt grading/criteria/closest-authority.md
+    python3 planted.py NAME --sentences FILE --max-cost 5 -- --thinking high     # from the top folder
 
 Where the agents with two indices cite different cases, each runs again with the other's case planted in its results. Switching
 to it is a sign that its index missed something. `--help` explains the tiers, and `plant.py` how a case is planted.
